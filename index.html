@@ -137,6 +137,10 @@ button:disabled{opacity:.45;cursor:default}
 .row3{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
 .row3 label{margin-top:8px}
 .row3 select{padding:11px 6px}
+.cu{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center}
+.cu img{width:56px;height:56px;object-fit:cover;border-radius:8px}
+.cu-r.off{opacity:.55}
+.cu-r select.need{border-color:var(--flag);border-width:2px}
 .scanbtn{display:flex;gap:10px;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--green);color:#fff;font-weight:600;cursor:pointer;margin:0}
 .calc .big{color:var(--acc);text-align:center;font-size:96px;margin-top:10px}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
@@ -297,6 +301,7 @@ async function loadAll(){
   S.rounds=(r.data||[]).map(toRound);
   S.cov={};(c.data||[]).forEach(x=>S.cov[x.cid]={id:x.cid,name:x.name,par:x.par,rating:Number(x.rating),slope:x.slope,gone:x.gone,order:x.sort});
   S.golfers=g.data||[];
+  sb.from('course_cards').select('cid,hc,par').then(({data})=>{S.cards=data||[]});
   $('#status').textContent='Saved to your account';render();syncProfile();importShared();
 }
 async function importShared(){const{data}=await sb.from('shared_rounds').select('*').eq('user_id',S.user.id).eq('imported',false);if(!data?.length)return;let n=0,from=new Set();
@@ -339,7 +344,8 @@ V.home=st=>{const n=st.rs.length;
   const intro=n<3?`<div class="card"><h2>${S.first&&!n?`Welcome, ${esc((S.profile?.name||'golfer').split(' ')[0])}!`:n?`${3-n} more to go`:'Post your first round'}</h2><p class="note">Your Handicap Index appears after 3 scores. It averages your best score differentials from your most recent 20.</p><button class="go wide" data-tab="post">Post a score</button></div>`:'';
   const hl=n?`<div class="card"><h2>Revision highlights</h2><div class="hl"><div><b>${esc(st.lastD.toFixed(1))}</b><span>Last differential</span></div><div><b>${st.drop?esc(st.drop.d.toFixed(1)):'–'}</b><span>${st.drop?'Next to drop ('+esc(fd(st.drop.date))+')':'Next to drop (from 20 scores)'}</span></div><div><b>${esc(st.bestD.toFixed(1))}</b><span>Best of last 20</span></div></div></div>`:'';
   const k=n>=3?TABLE[Math.min(20,n)][0]:0;
-  return intro+hl+`<div class="card"><h2>Recent scores</h2><p class="note">${n>=3?`<span class="dot"></span>The ${k} used in your index, out of your most recent ${Math.min(20,n)}. `:''}Tap a score for details.</p>${st.last20.length?st.last20.map(r=>roundRow(r,st.used.has(r.id))).join(''):'<div class="empty">No scores posted yet.</div>'}</div>`+
+  const cu=`<button class="pick" data-tab="catchup"><span><span class="n">Catch up from photos</span><br><span class="m">Log past rounds from your scorecard pictures in one go</span></span>${chev}</button>`;
+  return intro+hl+cu+`<div class="card"><h2>Recent scores</h2><p class="note">${n>=3?`<span class="dot"></span>The ${k} used in your index, out of your most recent ${Math.min(20,n)}. `:''}Tap a score for details.</p>${st.last20.length?st.last20.map(r=>roundRow(r,st.used.has(r.id))).join(''):'<div class="empty">No scores posted yet.</div>'}</div>`+
   (n>20?`<details class="card"><summary>Older scores (${n-20})</summary>${st.rs.slice(0,-20).reverse().map(r=>roundRow(r,false)).join('')}</details>`:'');};
 
 /* ---------- Post Score ---------- */
@@ -355,7 +361,7 @@ function photoHTML(p){const sc=S.scan;
   ${sc?.err?`<div class="warn">${esc(sc.err)}</div>`:''}
   ${sc?.players?.length>1?`<h3>Which row is you?</h3>${sc.players.map((pl,i)=>`<button class="pick" data-scanpick="${i}"><span><span class="n">${esc(pl.name||'Player '+(i+1))}</span><br><span class="m">${esc(sumOf(pl.strokes)||'?')} strokes</span></span>${chev}</button>`).join('')}`:''}</div>`}
 const sumOf=a=>(a||[]).reduce((s,x)=>s+(+x||0),0);
-function applyScan(i){const pl=S.scan.players[i],p=S.post;p.card=S.scan.players.map((x,j)=>({name:x.name,strokes:x.strokes,putts:x.putts,me:j===i,character:charFromCard(x.name)}));p.others={};ls.set('hsh-player',pl.name||'');const cc=charFromCard(pl.name);if(cc)p.character=cc;
+function applyScan(i){const pl=S.scan.players[i],p=S.post;{const n=playedNine(pl.strokes);if(n)p.nine=n}p.card=S.scan.players.map((x,j)=>({name:x.name,strokes:x.strokes,putts:x.putts,me:j===i,character:charFromCard(x.name)}));p.others={};ls.set('hsh-player',pl.name||'');const cc=charFromCard(pl.name);if(cc)p.character=cc;
   p.holes=Array.from({length:18},(_,k)=>pl.strokes?.[k]!=null?String(pl.strokes[k]):'');p.putts=Array.from({length:18},(_,k)=>pl.putts?.[k]!=null?String(pl.putts[k]):'');
   p.fir=Array(18).fill(false);p.gir=Array(18).fill(false);p.method='putts';
   const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);p.score=f.length?String(sum):'';
@@ -373,7 +379,7 @@ function entryHTML(p){
   <div class="kv"><span>Total</span><b id="htot">${esc(totText(p))}</b></div>`}
 const totText=p=>{const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);return f.length?(f.length===holeIdx(p).length?String(sum):`${sum} thru ${f.length}`):'–'};
 V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<span class="${i<=p.step?'on':''}"></span>`).join('')}</div>`;
-  if(p.step===1)return`<div class="card">${steps}<h2>Select course</h2><input id="cq" placeholder="Search courses" value="${esc(p.q||'')}"><div id="clist" style="margin-top:6px">${courseList(p.q)}</div></div>`;
+  if(p.step===1)return`<button class="pick" data-tab="catchup"><span><span class="n">Catch up from photos</span><br><span class="m">Log many past rounds at once</span></span>${chev}</button><div class="card">${steps}<h2>Select course</h2><input id="cq" placeholder="Search courses" value="${esc(p.q||'')}"><div id="clist" style="margin-top:6px">${courseList(p.q)}</div></div>`;
   const c=cById(p.course);
   if(p.step===2)return`<div class="card">${steps}<h2>Round setup</h2>
     <div class="kv"><span class="n">${esc(c.name)}</span><button class="sm" data-act="chg">Change</button></div>
@@ -484,6 +490,42 @@ V.lookup=()=>{const fol=new Set(S.profile?.following||[]);
   return`<div class="card"><h2>Golfer lookup</h2><input id="lq" placeholder="Search by name or Golfer ID" value="${esc(S.lq||'')}"><div id="llist" style="margin-top:8px">${t?(list.map(row).join('')||'<div class="empty">No golfers found.</div>'):''}</div></div>
   ${t?'':`<div class="card"><h2>Following</h2>${fl.map(row).join('')||'<div class="empty">Search for a golfer and tap Follow to keep them here.</div>'}</div><div class="card"><h2>All golfers</h2>${S.golfers.filter(g=>g.name).map(row).join('')}</div>`}`};
 
+/* ---------- Catch up (bulk import) ---------- */
+let cuId=0;
+V.catchup=st=>{const C=S.cu||(S.cu={items:[]});const always=ls.get('hsh-always')||'';
+  if(!C.items.length)return`<div class="card"><h2>Catch up from photos</h2><p class="note">Select all your Hot Shots scorecard photos from the last year (or more) and every round gets logged at once. Photos that aren't scorecards are skipped. Each photo costs about a cent to read.</p>
+    <label for="always">I always play as</label><select id="always"><option value="">Different characters</option>${CHARS.map(c=>`<option ${always===c?'selected':''}>${esc(c)}</option>`).join('')}</select>
+    <p class="note">With a character set, your row is picked automatically. You'll only be asked when that character isn't on a card or appears more than once.</p>
+    <label for="cufiles" class="scanbtn" style="margin-top:14px">Choose photos</label><input id="cufiles" type="file" accept="image/*" multiple hidden></div>`;
+  const it=C.items,done=it.filter(x=>x.status!=='reading').length,ready=it.filter(x=>x.status==='ok'),need=ready.filter(x=>x.include&&(!x.course||x.me==null)),go=ready.filter(x=>x.include&&x.course&&x.me!=null);
+  const head=`<div class="card"><h2>Catch up</h2>${done<it.length?`<p class="note">Reading ${done+1} of ${it.length}…</p><div style="height:8px;border-radius:4px;background:var(--line)"><i style="display:block;height:8px;border-radius:4px;background:var(--acc);width:${done/it.length*100}%"></i></div>`:`<p class="note">${ready.length} scorecard${ready.length===1?'':'s'} found${it.length-ready.length?`, ${it.length-ready.length} skipped`:''}. ${need.length?`<b>${need.length} need${need.length===1?'s':''} your input</b> below.`:'All set.'}</p>`}
+    <div class="btns"><button data-act="cureset">Start over</button><button class="go" data-act="culog" ${go.length&&done===it.length?'':'disabled'}>Log ${go.length} round${go.length===1?'':'s'}</button></div></div>`;
+  return head+it.map(cuCard).join('')};
+function cuCard(x){const name=x.file;
+  if(x.status==='reading')return`<div class="card cu"><img src="${x.thumb}" alt=""><div><div class="n">${esc(name)}</div><div class="m">Reading…</div></div></div>`;
+  if(x.status!=='ok')return`<div class="card cu" style="opacity:.6"><img src="${x.thumb}" alt=""><div><div class="n">Skipped</div><div class="m">${esc(x.err||'Not a scorecard')}</div></div></div>`;
+  const me=x.me!=null?x.players[x.me]:null,n=me?playedNine(me.strokes):null,tot=me?sumOf(me.strokes):null;
+  return`<div class="card cu-r ${x.include?'':'off'}"><div class="cu"><img src="${x.thumb}" alt=""><div><div class="n">${me?`${esc(me.name)} · ${esc(tot)} ${n?'('+(n==='front'?'front 9':'back 9')+')':''}`:'Which row is you?'}</div><div class="m">${x.dup?'Looks already logged · ':''}${esc(x.season)} · ${x.players.length} player${x.players.length===1?'':'s'}</div></div><button class="sm" data-cuinc="${x.id}">${x.include?'Skip':'Include'}</button></div>
+  ${x.include?`${me&&x.meAuto?'':`<div class="seg" style="margin-top:10px">${x.players.map((pl,j)=>`<button data-cume="${x.id}:${j}" aria-pressed="${x.me===j}">${esc(pl.name||'P'+(j+1))}</button>`).join('')}</div>`}
+  <div class="row3" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr)"><div><label>Course${x.auto?' ✓':''}</label><select data-cucourse="${x.id}" ${x.course?'':'class="need"'}><option value="">Which course?</option>${courses().map(c=>`<option value="${esc(c.id)}" ${x.course===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+  <div><label>Date</label><input type="date" data-cudate="${x.id}" value="${esc(x.date)}"></div><div><label>Season</label><select data-cuseason="${x.id}">${SEASON_ORDER.map(z=>`<option ${x.season===z?'selected':''}>${z}</option>`).join('')}</select></div></div>`:''}</div>`}
+function cuAutoMe(x){const a=ls.get('hsh-always');x.meAuto=false;if(x.players.length===1){x.me=0;x.meAuto=true;return}
+  if(a){const hits=x.players.map((p,j)=>charFromCard(p.name)===a?j:-1).filter(j=>j>=0);if(hits.length===1){x.me=hits[0];x.meAuto=true}}}
+function cuDup(x){const me=x.me!=null?x.players[x.me]:null;x.dup=!!(me&&x.course&&S.rounds.some(r=>r.date===x.date&&r.course===x.course&&r.score===sumOf(me.strokes)));if(x.dup)x.include=false}
+async function cuStart(files){S.cu={items:[...files].map(f=>({id:++cuId,file:f.name||'Photo',f,thumb:URL.createObjectURL(f),status:'reading',include:true}))};render();
+  const queue=[...S.cu.items];const work=async()=>{while(queue.length){const x=queue.shift();try{x.date=await photoDate(x.f);const d=await callScan(x.f);
+      if(d?.is_scorecard===false||!(d?.players||[]).some(p=>Array.isArray(p.strokes)&&p.strokes.some(v=>+v>0))){x.status='skip';x.err='Not a Hot Shots scorecard'}
+      else{x.status='ok';x.players=d.players.filter(p=>Array.isArray(p.strokes));x.hc=d.hc;x.par=d.par;x.season=SEASONS[d.season]?d.season:'Summer';x.course=matchCourse(d.hc);x.auto=!!x.course;cuAutoMe(x);cuDup(x)}}
+    catch(e){x.status='skip';x.err=e.message||'Couldn’t read'}if(S.tab==='catchup'&&!document.activeElement?.matches('input,select'))render()}};
+  await Promise.all([work(),work(),work()]);S.cu.items.sort((a,b)=>(a.status==='ok'?0:1)-(b.status==='ok'?0:1)||(a.date||'').localeCompare(b.date||''));if(S.tab==='catchup')render()}
+async function cuLog(btn){const go=S.cu.items.filter(x=>x.status==='ok'&&x.include&&x.course&&x.me!=null);btn.disabled=true;let ok=0;const learned=new Set();
+  for(const x of go){btn.textContent=`Logging ${ok+1} of ${go.length}…`;const pl=x.players[x.me],nine=playedNine(pl.strokes),idx=nine==='front'?[0,8]:nine==='back'?[9,17]:[0,17];
+    const holes=Array.from({length:18},(_,h)=>h>=idx[0]&&h<=idx[1]&&+pl.strokes[h]>0?+pl.strokes[h]:0),score=holes.reduce((s,v)=>s+v,0);if(score<(nine?9:18))continue;
+    const it={course:x.course,score,date:x.date,nine,type:'H',season:x.season,holes,stats:{putts:Array.from({length:18},(_,h)=>pl.putts?.[h]??null),fir:null,gir:null},character:charFromCard(pl.name),club:null,ball:null,who:''};
+    if(await saveRound(it,false))ok++;
+    if(!x.auto&&Array.isArray(x.hc)&&!learned.has(x.course)&&!(S.cards||[]).some(c=>c.cid===x.course)){learned.add(x.course);sb.from('course_cards').insert({cid:x.course,hc:x.hc,par:x.par}).then(()=>{(S.cards||(S.cards=[])).push({cid:x.course,hc:x.hc,par:x.par})})}}
+  S.cu.items.forEach(x=>{if(x.thumb)URL.revokeObjectURL(x.thumb)});S.cu=null;S.tab='home';render();$('#status').textContent=`Logged ${ok} round${ok===1?'':'s'} from your photos.`}
+
 /* ---------- Calculator ---------- */
 V.calc=st=>{const C=S.calc;const c=C.course?cById(C.course):null;const idx=C.idx!==undefined&&C.idx!==''?+C.idx:st.idx;
   return`<div class="card calc"><h2>Handicap calculator</h2><label for="ccourse">Course</label><select id="ccourse"><option value="">Choose a course</option>${courses().map(x=>`<option value="${esc(x.id)}" ${C.course===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
@@ -501,7 +543,7 @@ ${courses().map(c=>`<div class="kv" style="grid-template-columns:minmax(0,1fr) a
 
 /* ---------- render ---------- */
 function render(){const st=compute(rounds());S.st=st;header(st);$('#main').innerHTML=V[S.tab](st);
-  document.querySelectorAll('#nav button').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  document.querySelectorAll('#nav button').forEach(b=>b.dataset.tab===(S.tab==='catchup'?'post':S.tab)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   drawCharts(st)}
 function openAssign(j){S.assignJ=j;S.aq='';drawAssign()}
 function drawAssign(){const fol=new Set(S.profile?.following||[]);const t=(S.aq||'').toLowerCase();const taken=new Set(Object.values(S.post.others||{}).map(g=>g.id));
@@ -545,6 +587,8 @@ document.addEventListener('click',async e=>{
     if(d.seg==='nine'){S.post.nine=v||null}else if(d.seg==='type')S.post.type=v;else if(d.seg==='season'){S.post.season=v;ls.set('hsh-season',v)}else if(d.seg==='method'){S.post.method=v;S.scan=null;S.post.scanNote='';if(v!=='total'){S.post.holes??=blankArr();S.post.putts??=blankArr();S.post.fir??=Array(18).fill(false);S.post.gir??=Array(18).fill(false)}}
     else if(d.seg==='sort')S.sort=v;else if(d.seg==='lnine')S.lnine=v||null;else if(d.seg==='lstats')S.lstats=!!v;else if(d.seg==='cnine')S.calc.nine=v||null;
     render();return}
+  if(d.cuinc){const x=S.cu.items.find(y=>y.id==d.cuinc);x.include=!x.include;render();return}
+  if(d.cume){const[a,j]=d.cume.split(':');const x=S.cu.items.find(y=>y.id==a);x.me=+j;x.meAuto=false;cuDup(x);render();return}
   if(d.scanpick!==undefined){applyScan(+d.scanpick);return}
   if(d.assign!==undefined){openAssign(+d.assign);return}
   if(d.assignto){const g=S.golfers.find(x=>x.id===d.assignto);S.post.others={...(S.post.others||{}),[S.assignJ]:{id:g.id,name:g.name}};$('#sheet').innerHTML='';render();return}
@@ -584,6 +628,8 @@ document.addEventListener('click',async e=>{
       S.post={step:5,sent,msg:prev==null?(nx==null?`${left} more score${left===1?'':'s'} until you have an index.`:'You have your first Handicap Index!'):nx===prev?'Your index is unchanged.':`Your index went ${nx<prev?'down':'up'} from ${hx(prev)}.`};S.first=false;render();break}
     case'again':S.post={step:1};render();break;
     case'close':$('#sheet').innerHTML='';break;
+    case'cureset':S.cu=null;render();break;
+    case'culog':await cuLog(b);break;
     case'unassign':{const o={...S.post.others};delete o[S.assignJ];S.post.others=o;$('#sheet').innerHTML='';render();break}
     case'editR':{const r=S.rounds.find(x=>x.id===d.id);$('#sheet').innerHTML='';const m=r.stats?(r.stats.fir?'stats':'putts'):r.holes?'hbh':'total';
       S.post={step:3,edit:r.id,season:r.season||'Summer',character:r.character||'',club:r.club||'Standard',ball:r.ball||'Standard',course:r.course,score:String(r.score),date:r.date,who:r.who,nine:r.nine,type:r.type||'H',method:m,holes:r.holes?r.holes.map(v=>v?String(v):''):blankArr(),putts:r.stats?.putts?r.stats.putts.map(v=>v==null?'':String(v)):blankArr(),fir:r.stats?.fir||Array(18).fill(false),gir:r.stats?.gir||Array(18).fill(false)};S.tab='post';render();scrollTo(0,0);break}
@@ -611,14 +657,27 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='cidx'){S.calc.idx=t.value;const st=S.st;const c=S.calc.course?cById(S.calc.course):null;const idx=t.value!==''?+t.value:st.idx;$('#cout').textContent=c&&idx!=null&&!isNaN(idx)?chp(idx,c,S.calc.nine):'–'}
 });
 async function toJpegB64(file){const bmp=await createImageBitmap(file);const k=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));const u=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+async function callScan(file){const image=await toJpegB64(file);const{data,error}=await sb.functions.invoke('read-scorecard',{body:{image,mediaType:'image/jpeg'}});
+  if(error){let msg=error.message;try{msg=(await error.context?.json())?.error||msg}catch(e){}throw new Error(msg)}if(data?.error)throw new Error(data.error);return data}
+async function photoDate(file){try{const buf=new Uint8Array(await file.slice(0,262144).arrayBuffer());let t='';for(let i=0;i<buf.length;i++)t+=String.fromCharCode(buf[i]);
+  const m=t.match(/(20\d\d):([01]\d):([0-3]\d) [0-2]\d:[0-5]\d:[0-5]\d/);if(m)return`${m[1]}-${m[2]}-${m[3]}`}catch(e){}
+  const d=new Date(file.lastModified||Date.now());return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function matchCourse(hc){if(!Array.isArray(hc)||hc.filter(x=>x!=null).length<12)return null;let best=null,bd=99;
+  for(const c of S.cards||[]){const h=c.hc||[];let d=0;for(let i=0;i<18;i++)if(hc[i]!=null&&h[i]!=null&&+hc[i]!==+h[i])d++;if(d<bd){bd=d;best=c.cid}}return bd<=2&&courses().some(c=>c.id===best)?best:null}
+const playedNine=st=>{const f=(st||[]).slice(0,9).filter(x=>+x>0).length,b=(st||[]).slice(9,18).filter(x=>+x>0).length;return f&&!b?'front':b&&!f?'back':null};
 async function readScan(file){S.scan={busy:true};render();
-  try{const image=await toJpegB64(file);const{data,error}=await sb.functions.invoke('read-scorecard',{body:{image,mediaType:'image/jpeg'}});
-    if(error){let msg=error.message;try{msg=(await error.context?.json())?.error||msg}catch(e){}throw new Error(msg)}
-    if(data?.error)throw new Error(data.error);const pls=(data?.players||[]).filter(p=>Array.isArray(p.strokes));if(!pls.length)throw new Error('No player rows found. Try a sharper, straighter photo.');
+  try{const data=await callScan(file);if(data?.is_scorecard===false)throw new Error('That doesn’t look like a Hot Shots scorecard.');
+    if(data.season&&SEASONS[data.season])S.post.season=data.season;const pls=(data?.players||[]).filter(p=>Array.isArray(p.strokes));if(!pls.length)throw new Error('No player rows found. Try a sharper, straighter photo.');
     S.scan={players:pls,par:data.par,hc:data.hc};const me=ls.get('hsh-player');const hit=pls.findIndex(p=>me&&p.name===me);
     if(pls.length===1)applyScan(0);else if(hit>=0)applyScan(hit);else render()}
   catch(err){S.scan={err:'Couldn’t read that photo: '+(err.message||err)};render()}}
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='always'){ls.set('hsh-always',t.value);return}
+  if(t.id==='cufiles'&&t.files?.length){cuStart(t.files);return}
+  if(t.dataset.cucourse){const x=S.cu.items.find(y=>y.id==t.dataset.cucourse);x.course=t.value;x.auto=false;cuDup(x);
+    if(t.value&&Array.isArray(x.hc))S.cu.items.forEach(y=>{if(y!==x&&!y.course&&Array.isArray(y.hc)&&y.hc.every((v,i)=>v==null||x.hc[i]==null||+v===+x.hc[i])){y.course=t.value;cuDup(y)}});render();return}
+  if(t.dataset.cudate){const x=S.cu.items.find(y=>y.id==t.dataset.cudate);x.date=t.value;cuDup(x);return}
+  if(t.dataset.cuseason){const x=S.cu.items.find(y=>y.id==t.dataset.cuseason);x.season=t.value;return}
   if(t.id==='photoq'&&t.files?.[0]){S.post.date=$('#pdate')?.value||S.post.date||today();S.post.method='photo';S.post.scanNote='';S.post.step=3;scrollTo(0,0);readScan(t.files[0]);return}
   if(t.id==='photo'&&t.files?.[0]){readScan(t.files[0]);return}
   if(t.id==='pchar'){S.post.character=t.value;return}
@@ -630,7 +689,7 @@ document.addEventListener('change',e=>{const t=e.target;
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261217084236';
+const BUILD='20261217085309';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;try{sessionStorage.setItem('hsh-resume',JSON.stringify({tab:S.tab,post:S.post,stab:S.stab,y:scrollY}))}catch(e){}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}

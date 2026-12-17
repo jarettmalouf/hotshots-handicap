@@ -68,3 +68,16 @@ alter table shared_rounds enable row level security;
 create policy "Post rounds for partners" on shared_rounds for insert to authenticated with check (posted_by = auth.uid() and user_id <> auth.uid());
 create policy "See rounds you sent or received" on shared_rounds for select to authenticated using (user_id = auth.uid() or posted_by = auth.uid());
 create policy "Mark received rounds imported" on shared_rounds for update to authenticated using (user_id = auth.uid());
+
+-- Course fingerprints (Dec 2026): each course's hole handicap and par order, learned from labelled scorecards, shared by all golfers.
+create table if not exists course_cards (
+  id uuid primary key default gen_random_uuid(),
+  cid text not null,
+  hc jsonb not null,
+  par jsonb,
+  created_by uuid not null default auth.uid() references auth.users on delete cascade,
+  created_at timestamptz default now()
+);
+alter table course_cards enable row level security;
+create policy "Read course fingerprints" on course_cards for select to authenticated using (true);
+create policy "Add course fingerprints" on course_cards for insert to authenticated with check (created_by = auth.uid());
