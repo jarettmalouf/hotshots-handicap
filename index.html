@@ -184,6 +184,9 @@ const hx=x=>x==null?'NH':(x<0?'+'+Math.abs(x).toFixed(1):Number(x).toFixed(1));
 const sg=x=>(x>0?'+':'')+x.toFixed(1);
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
 const TYPES={H:'Home',A:'Away',C:'Competition'};
+/* Season difficulty on top of a course's base (summer) rating: extra strokes for a scratch player, and extra slope. Provisional. */
+const SEASONS={Summer:{cr:0,sl:0},Spring:{cr:0.5,sl:3},Fall:{cr:1.5,sl:7},Winter:{cr:2.5,sl:12}};
+const SEASON_ORDER=['Spring','Summer','Fall','Winter'];
 const CHARS=['Sam','Mel','Cedric','Dottie','Freddie','Jesse','Spike','Chip','Rocco','Mason','Layla','Cougar','Vader','Sweet Tooth','Gex','Sir Dan'];
 const CLUBS=['Standard','Big Air','Turbo Spin','Pinhole','Beginners'];
 const BALLS=['Standard','Straight','Comical','Big Air','Turbo Spin','Beginners'];
@@ -216,9 +219,9 @@ if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('
 const courses=()=>{const m={};DEFAULTS.forEach(c=>m[c.id]={...c,def:true});Object.values(S.cov).forEach(c=>{m[c.id]={...(m[c.id]||{}),...c}});return Object.values(m).filter(c=>!c.gone).sort((a,b)=>(a.order??99)-(b.order??99)||a.id.localeCompare(b.id,undefined,{numeric:true}))};
 const cById=id=>courses().find(c=>c.id===id)||{id,name:'Removed course',par:72,rating:72,slope:113};
 const rounds=()=>[...S.rounds].sort((a,b)=>a.date.localeCompare(b.date)||(a.at||'').localeCompare(b.at||''));
-const rate=(c,nine)=>nine?{cr:r1(c.rating/2),par:c.par/2,slope:c.slope}:{cr:c.rating,par:c.par,slope:c.slope};
-const raw=(r,c)=>{const t=rate(c,r.nine);return(113/t.slope)*(r.score-t.cr)};
-const chp=(idx,c,nine)=>{const t=rate(c,nine);return Math.round((nine?idx/2:idx)*t.slope/113+(t.cr-t.par))};
+const rate=(c,nine,season)=>{const a=SEASONS[season]||SEASONS.Summer,cr=c.rating+a.cr,sl=Math.min(155,c.slope+a.sl);return nine?{cr:r1(cr/2),par:c.par/2,slope:sl}:{cr:r1(cr),par:c.par,slope:sl}};
+const raw=(r,c)=>{const t=rate(c,r.nine,r.season);return(113/t.slope)*(r.score-t.cr)};
+const chp=(idx,c,nine,season)=>{const t=rate(c,nine,season);return Math.round((nine?idx/2:idx)*t.slope/113+(t.cr-t.par))};
 const gid=uid=>{let h=7;for(const ch of String(uid))h=(h*31+ch.charCodeAt(0))%9000000;return String(1000000+h)};
 const holesLabel=r=>r.nine?(r.nine==='front'?'Front 9':'Back 9'):'18';
 function compute(list){
@@ -277,7 +280,7 @@ function showOb(step){S.ob=step;S.err='';$('#ob').hidden=false;$('#appView').hid
 function showApp(){$('#ob').hidden=true;$('#appView').hidden=false;document.body.classList.add('app-on');render()}
 
 /* ---------- data ---------- */
-const toRound=x=>({id:x.id,course:x.course_id,score:x.score,date:x.played_on,who:x.note||'',holes:x.holes,nine:x.nine||null,type:x.score_type||'H',stats:x.stats||null,character:x.character||null,club:x.club||null,ball:x.ball||null,at:x.created_at});
+const toRound=x=>({id:x.id,course:x.course_id,score:x.score,date:x.played_on,who:x.note||'',holes:x.holes,nine:x.nine||null,type:x.score_type||'H',stats:x.stats||null,character:x.character||null,club:x.club||null,ball:x.ball||null,season:x.season||'Summer',played_with:x.played_with||null,posted_by:x.posted_by||null,at:x.created_at});
 async function loadAll(){
   const uid=S.user.id;$('#status').textContent='Loading…';
   const [p,r,c,g]=await Promise.all([
@@ -291,14 +294,19 @@ async function loadAll(){
   S.rounds=(r.data||[]).map(toRound);
   S.cov={};(c.data||[]).forEach(x=>S.cov[x.cid]={id:x.cid,name:x.name,par:x.par,rating:Number(x.rating),slope:x.slope,gone:x.gone,order:x.sort});
   S.golfers=g.data||[];
-  $('#status').textContent='Saved to your account';render();syncProfile();
+  $('#status').textContent='Saved to your account';render();syncProfile();importShared();
 }
+async function importShared(){const{data}=await sb.from('shared_rounds').select('*').eq('user_id',S.user.id).eq('imported',false);if(!data?.length)return;let n=0,from=new Set();
+  for(const x of data){const r=x.round||{};const ok=r.course&&r.date&&r.score>=(r.nine?9:18)&&r.score<=200;
+    if(ok&&await saveRound({course:r.course,score:r.score,date:r.date,nine:r.nine||null,type:r.type||'H',season:r.season||'Summer',holes:r.holes||null,stats:r.stats||null,character:r.character||null,club:r.club||null,ball:r.ball||null,played_with:r.played_with||null,posted_by:x.posted_by,who:''},false)){n++;from.add(S.golfers.find(g=>g.id===x.posted_by)?.name||'A partner')}
+    await sb.from('shared_rounds').update({imported:true}).eq('id',x.id)}
+  if(n){render();$('#status').textContent=`${[...from].join(', ')} logged ${n} round${n===1?'':'s'} for you.`}}
 async function syncProfile(){const st=compute(rounds());
   const doc={idx:st.idx,low:st.low,n:st.rs.length,recent:st.last20.map(r=>({date:r.date,course:cById(r.course).name,score:r.score,d:r.d,used:st.used.has(r.id),h:holesLabel(r)})),updated_at:new Date().toISOString()};
   await sb.from('profiles').update(doc).eq('id',S.user.id);const me=S.golfers.find(x=>x.id===S.user.id);if(me)Object.assign(me,doc,{name:S.profile.name});else S.golfers.push({id:S.user.id,name:S.profile.name,...doc})}
 const fail=m=>{$('#status').textContent=m||'That didn’t save. Check your connection and try again.'};
 async function saveRound(it,isEdit){
-  const row={course_id:it.course,score:it.score,played_on:it.date,note:it.who||null,holes:it.holes||null,nine:it.nine||null,score_type:it.type||'H',stats:it.stats||null,character:it.character||null,club:it.club||null,ball:it.ball||null};
+  const row={played_with:it.played_with||null,posted_by:it.posted_by||null,course_id:it.course,score:it.score,played_on:it.date,note:it.who||null,holes:it.holes||null,nine:it.nine||null,score_type:it.type||'H',stats:it.stats||null,character:it.character||null,club:it.club||null,ball:it.ball||null,season:it.season||'Summer'};
   const q=isEdit?sb.from('rounds').update(row).eq('id',it.id).select().single():sb.from('rounds').insert(row).select().single();
   const{data,error}=await q;if(error){fail();return false}
   const r=toRound(data);S.rounds=S.rounds.filter(x=>x.id!==it.id&&x.id!==r.id).concat(r);syncProfile();return true}
@@ -309,7 +317,7 @@ async function setFollow(id,on){const f=new Set(S.profile.following||[]);on?f.ad
 /* ---------- shared view pieces ---------- */
 const chev='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>';
 const seg=(key,val,opts)=>`<div class="seg" role="group">${opts.map(([v,l])=>`<button type="button" data-seg="${key}" data-v="${esc(v)}" aria-pressed="${String(val)===String(v)}">${esc(l)}</button>`).join('')}</div>`;
-function roundRow(r,used){const c=cById(r.course);return`<div class="r ${used?'used':''}" data-round="${esc(r.id)}"><div class="sc">${esc(r.score)}${r.nine?'<small>9 holes</small>':''}</div><div><div class="n">${used?'<span class="dot"></span>':''}${esc(c.name)}</div><div class="m">${esc(fd(r.date))}${loadLabel(r)?' · '+esc(loadLabel(r)):''}${r.esr?' · ES':''}${r.who?' · '+esc(r.who):''}</div></div><div class="d">${esc(r.d.toFixed(1))}<small>diff</small></div></div>`}
+function roundRow(r,used){const c=cById(r.course);return`<div class="r ${used?'used':''}" data-round="${esc(r.id)}"><div class="sc">${esc(r.score)}${r.nine?'<small>9 holes</small>':''}</div><div><div class="n">${used?'<span class="dot"></span>':''}${esc(c.name)}</div><div class="m">${esc(fd(r.date))}${r.season&&r.season!=='Summer'?' · '+esc(r.season):''}${loadLabel(r)?' · '+esc(loadLabel(r)):''}${r.esr?' · ES':''}${r.who?' · '+esc(r.who):''}</div></div><div class="d">${esc(r.d.toFixed(1))}<small>diff</small></div></div>`}
 function header(st){
   $('#tName').textContent=S.profile?.name||'Golfer';$('#tId').textContent=S.user?'Hot Shots Golf 2 · ID '+gid(S.user.id):'';
   $('#tIdx').textContent=hx(st.idx);$('#tLow').textContent=hx(st.low);
@@ -335,16 +343,16 @@ V.home=st=>{const n=st.rs.length;
 const holeRange=p=>p.nine==='back'?[9,17]:p.nine==='front'?[0,8]:[0,17];
 const holeIdx=p=>{const[a,b]=holeRange(p);return Array.from({length:b-a+1},(_,i)=>a+i)};
 const filled=p=>holeIdx(p).filter(k=>+(p.holes?.[k])>0);
-const projIdx=sc=>compute([...rounds().filter(r=>r.id!==S.post.edit),{id:'_n',course:S.post.course,score:sc,nine:S.post.nine,date:S.post.date||today(),at:'~'}]).idx;
+const projIdx=sc=>compute([...rounds().filter(r=>r.id!==S.post.edit),{id:'_n',course:S.post.course,score:sc,nine:S.post.nine,season:S.post.season,date:S.post.date||today(),at:'~'}]).idx;
 function pvText(){const p=S.post,sc=+p.score;if(!sc)return p.method==='total'?'Enter your total strokes.':'Fill in each hole.';
-  const c=cById(p.course),t=rate(c,p.nine);return`Differential ${p.nine?'(9 holes) ':''}<b>${esc(((113/t.slope)*(sc-t.cr)).toFixed(1))}</b> = 113 ÷ ${esc(t.slope)} × (${esc(sc)} − ${esc(t.cr)}). Index after posting: <b>${esc(hx(projIdx(sc)))}</b>.`}
+  const c=cById(p.course),t=rate(c,p.nine,p.season);return`Differential ${p.nine?'(9 holes) ':''}<b>${esc(((113/t.slope)*(sc-t.cr)).toFixed(1))}</b> = 113 ÷ ${esc(t.slope)} × (${esc(sc)} − ${esc(t.cr)}). Index after posting: <b>${esc(hx(projIdx(sc)))}</b>.`}
 function photoHTML(p){const sc=S.scan;
   return`<div class="scan"><label class="go scanbtn" for="photo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>${sc?.busy?'Reading scorecard…':'Take or choose a scorecard photo'}</label><input id="photo" type="file" accept="image/*" hidden ${sc?.busy?'disabled':''}>
   <p class="note">Use the end-of-round Stroke Play screen. Get the whole card in frame, straight on, with no glare.</p>
   ${sc?.err?`<div class="warn">${esc(sc.err)}</div>`:''}
   ${sc?.players?.length>1?`<h3>Which row is you?</h3>${sc.players.map((pl,i)=>`<button class="pick" data-scanpick="${i}"><span><span class="n">${esc(pl.name||'Player '+(i+1))}</span><br><span class="m">${esc(sumOf(pl.strokes)||'?')} strokes</span></span>${chev}</button>`).join('')}`:''}</div>`}
 const sumOf=a=>(a||[]).reduce((s,x)=>s+(+x||0),0);
-function applyScan(i){const pl=S.scan.players[i],p=S.post;ls.set('hsh-player',pl.name||'');const cc=charFromCard(pl.name);if(cc)p.character=cc;
+function applyScan(i){const pl=S.scan.players[i],p=S.post;p.card=S.scan.players.map((x,j)=>({name:x.name,strokes:x.strokes,putts:x.putts,me:j===i,character:charFromCard(x.name)}));p.others={};ls.set('hsh-player',pl.name||'');const cc=charFromCard(pl.name);if(cc)p.character=cc;
   p.holes=Array.from({length:18},(_,k)=>pl.strokes?.[k]!=null?String(pl.strokes[k]):'');p.putts=Array.from({length:18},(_,k)=>pl.putts?.[k]!=null?String(pl.putts[k]):'');
   p.fir=Array(18).fill(false);p.gir=Array(18).fill(false);p.method='putts';
   const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);p.score=f.length?String(sum):'';
@@ -356,7 +364,9 @@ function entryHTML(p){
   if(p.method==='photo')return photoHTML(p);
   if(p.method==='total'){const mx=p.nine?100:200,mn=p.nine?9:18;return`<label for="pscore">Total score (${p.nine?'9':'18'} holes)</label><input id="pscore" type="number" inputmode="numeric" min="${mn}" max="${mx}" placeholder="${p.nine?'39':'78'}" value="${esc(p.score||'')}">`}
   const st=p.method==='stats',pt=p.method==='putts';
-  return`${p.scanNote?`<div class="${/add up|couldn/.test(p.scanNote)?'warn':'math'}" style="margin:0 0 8px">${esc(p.scanNote)}</div>`:''}<div style="overflow-x:auto"><table class="hbh"><thead><tr><th>Hole</th><th>Score</th>${st||pt?'<th>Putts</th>':''}${st?'<th>Fairway</th><th>Green</th>':''}</tr></thead><tbody>${holeIdx(p).map(k=>`<tr><td>${k+1}</td><td><input id="h${k}" class="hole" data-h="${k}" type="number" inputmode="numeric" min="1" max="15" aria-label="Hole ${k+1} score" value="${esc(p.holes?.[k]??'')}"></td>${st||pt?`<td><input id="pt${k}" class="putt" data-h="${k}" type="number" inputmode="numeric" min="0" max="9" aria-label="Hole ${k+1} putts" value="${esc(p.putts?.[k]??'')}"></td>`:''}${st?`<td><button type="button" class="tg" data-fir="${k}" aria-pressed="${!!p.fir?.[k]}">${p.fir?.[k]?'Hit':'Miss'}</button></td><td><button type="button" class="tg" data-gir="${k}" aria-pressed="${!!p.gir?.[k]}">${p.gir?.[k]?'Hit':'Miss'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>
+  const others=(p.card||[]).map((x,j)=>({...x,j})).filter(x=>!x.me);
+  const who=others.length?`<h3>Who else played?</h3><p class="note" style="margin-top:0">Pick the golfer for each row and their round is logged for them too.</p>${others.map(x=>{const g=p.others?.[x.j];return`<div class="kv" style="grid-template-columns:minmax(0,1fr) auto"><span><span class="n">${esc(x.name||'Player')}</span><br><span class="m">${esc(sumOf(x.strokes))} strokes${x.character?' · '+esc(x.character):''}</span></span><button class="sm ${g?'':'go'}" data-assign="${x.j}">${g?esc(g.name)+' ✓':'Choose golfer'}</button></div>`}).join('')}`:'';
+  return`${who}${p.scanNote?`<div class="${/add up|couldn/.test(p.scanNote)?'warn':'math'}" style="margin:0 0 8px">${esc(p.scanNote)}</div>`:''}<div style="overflow-x:auto"><table class="hbh"><thead><tr><th>Hole</th><th>Score</th>${st||pt?'<th>Putts</th>':''}${st?'<th>Fairway</th><th>Green</th>':''}</tr></thead><tbody>${holeIdx(p).map(k=>`<tr><td>${k+1}</td><td><input id="h${k}" class="hole" data-h="${k}" type="number" inputmode="numeric" min="1" max="15" aria-label="Hole ${k+1} score" value="${esc(p.holes?.[k]??'')}"></td>${st||pt?`<td><input id="pt${k}" class="putt" data-h="${k}" type="number" inputmode="numeric" min="0" max="9" aria-label="Hole ${k+1} putts" value="${esc(p.putts?.[k]??'')}"></td>`:''}${st?`<td><button type="button" class="tg" data-fir="${k}" aria-pressed="${!!p.fir?.[k]}">${p.fir?.[k]?'Hit':'Miss'}</button></td><td><button type="button" class="tg" data-gir="${k}" aria-pressed="${!!p.gir?.[k]}">${p.gir?.[k]?'Hit':'Miss'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>
   <div class="kv"><span>Total</span><b id="htot">${esc(totText(p))}</b></div>`}
 const totText=p=>{const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);return f.length?(f.length===holeIdx(p).length?String(sum):`${sum} thru ${f.length}`):'–'};
 V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<span class="${i<=p.step?'on':''}"></span>`).join('')}</div>`;
@@ -365,8 +375,9 @@ V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<
   if(p.step===2)return`<div class="card">${steps}<h2>Round setup</h2>
     <div class="kv"><span class="n">${esc(c.name)}</span><button class="sm" data-act="chg">Change</button></div>
     <label>Holes played</label>${seg('nine',p.nine||'',[['','18 holes'],['front','Front 9'],['back','Back 9']])}
-    <div class="kv" style="margin-top:6px"><span>Rating / slope / par${p.nine?' (9 holes)':''}</span><b>${esc(rate(c,p.nine).cr)} / ${esc(c.slope)} / ${esc(rate(c,p.nine).par)}</b></div>
-    <div class="kv"><span>Your course handicap</span><b>${st.idx==null?'–':esc(chp(st.idx,c,p.nine))}</b></div>
+    <label>Season</label>${seg('season',p.season||'Summer',SEASON_ORDER.map(x=>[x,x]))}
+    <div class="kv" style="margin-top:6px"><span>Rating / slope / par${p.nine?' (9 holes)':''}${p.season&&p.season!=='Summer'?' in '+esc(p.season.toLowerCase()):''}</span><b>${esc(rate(c,p.nine,p.season).cr)} / ${esc(rate(c,p.nine,p.season).slope)} / ${esc(rate(c,p.nine,p.season).par)}</b></div>
+    <div class="kv"><span>Your course handicap</span><b>${st.idx==null?'–':esc(chp(st.idx,c,p.nine,p.season))}</b></div>
     <label>Score type</label>${seg('type',p.type||'H',Object.entries(TYPES))}
     <label for="pdate">Date played</label><input id="pdate" type="date" max="${today()}" value="${esc(p.date)}">
     <h3 style="margin-top:18px">Loadout</h3>
@@ -376,20 +387,21 @@ V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<
     <label>How do you want to enter it?</label>${seg('method',p.method||'total',[['total','Total'],['hbh','By hole'],['stats','With stats'],['photo','From photo']])}
     <div class="btns"><button data-act="back">Back</button><button class="go" data-act="toEntry" ${p.date?'':'disabled'}>Next</button></div></div>`;
   if(p.step===3){const sc=+p.score||0,lim=p.nine?[9,100]:[18,200];
-    return`<div class="card">${steps}<h2>${p.edit?'Edit score':'Enter score'}</h2><div class="m" style="margin-bottom:8px">${esc(c.name)} · ${esc(holesLabel(p)==='18'?'18 holes':holesLabel(p))} · ${esc(TYPES[p.type||'H'])} · ${esc(fd(p.date))}</div>
+    return`<div class="card">${steps}<h2>${p.edit?'Edit score':'Enter score'}</h2><div class="m" style="margin-bottom:8px">${esc(c.name)} · ${esc(holesLabel(p)==='18'?'18 holes':holesLabel(p))} · ${esc(p.season||'Summer')} · ${esc(TYPES[p.type||'H'])} · ${esc(fd(p.date))}</div>
     ${entryHTML(p)}
     <label for="pnote">Note (optional)</label><input id="pnote" maxlength="60" placeholder="Character, wind, clubs" value="${esc(p.who||'')}">
     ${p.method==='photo'?'':`<div id="pv" class="math">${pvText()}</div>`}
     <div class="btns"><button data-act="toSetup">Back</button>${p.method==='photo'?'':`<button class="go" data-act="review" ${sc>=lim[0]&&sc<=lim[1]?'':'disabled'}>Review</button>`}</div></div>`}
-  if(p.step===4){const sc=+p.score,t=rate(c,p.nine),miss=p.method!=='total'?holeIdx(p).length-filled(p).length:0;
+  if(p.step===4){const sc=+p.score,t=rate(c,p.nine,p.season),miss=p.method!=='total'?holeIdx(p).length-filled(p).length:0;
     return`<div class="card">${steps}<h2>Review &amp; post</h2>
     <div class="kv"><span>Course</span><b>${esc(c.name)}</b></div><div class="kv"><span>Holes</span><b>${esc(holesLabel(p)==='18'?'18':holesLabel(p))}</b></div>
-    <div class="kv"><span>Score type</span><b>${esc(TYPES[p.type||'H'])}</b></div>${p.character||(p.club&&p.club!=='Standard')||(p.ball&&p.ball!=='Standard')?`<div class="kv"><span>Loadout</span><b>${esc(loadLabel(p))}</b></div>`:''}<div class="kv"><span>Date</span><b>${esc(fd(p.date))}</b></div>
+    <div class="kv"><span>Season</span><b>${esc(p.season||'Summer')}</b></div><div class="kv"><span>Score type</span><b>${esc(TYPES[p.type||'H'])}</b></div>${p.character||(p.club&&p.club!=='Standard')||(p.ball&&p.ball!=='Standard')?`<div class="kv"><span>Loadout</span><b>${esc(loadLabel(p))}</b></div>`:''}<div class="kv"><span>Date</span><b>${esc(fd(p.date))}</b></div>
     <div class="kv"><span>Score</span><b>${esc(sc)}</b></div><div class="kv"><span>Score differential${p.nine?' (9 holes)':''}</span><b>${esc(((113/t.slope)*(sc-t.cr)).toFixed(1))}</b></div>
     <div class="kv"><span>Handicap Index after posting</span><b>${esc(hx(projIdx(sc)))}</b></div>
+    ${Object.keys(p.others||{}).length?`<div class="kv"><span>Also logging for</span><b>${esc(Object.entries(p.others).map(([j,g])=>g.name+' ('+sumOf(p.card[j].strokes)+')').join(', '))}</b></div>`:''}
     ${miss?`<div class="warn">${miss} hole${miss===1?' is':'s are'} blank. Post anyway?</div>`:''}
     <div class="btns"><button data-act="toEntry">Edit</button><button class="go" data-act="save">${p.edit?'Save changes':'Post score'}</button></div></div>`}
-  if(p.step===5)return`<div class="card ok"><h2>Score posted</h2><div class="big">${esc(hx(st.idx))}</div><div class="hil">Your Handicap Index</div><p class="note">${esc(p.msg||'')}</p><div class="btns"><button data-tab="home">View scores</button><button class="go" data-act="again">Post another</button></div></div>`;
+  if(p.step===5)return`<div class="card ok"><h2>Score posted</h2><div class="big">${esc(hx(st.idx))}</div><div class="hil">Your Handicap Index</div><p class="note">${esc(p.msg||'')}</p>${p.sent?`<p class="note">Also logged for ${p.sent} playing partner${p.sent===1?'':'s'}.</p>`:''}<div class="btns"><button data-tab="home">View scores</button><button class="go" data-act="again">Post another</button></div></div>`;
 };
 
 /* ---------- Start Round (one hole at a time) ---------- */
@@ -439,7 +451,7 @@ V.stats=st=>{const rs=st.rs;
       <div class="tiles"><div class="tile"><b>${esc((three*per18).toFixed(1))}</b><span>3-putts per 18</span></div><div class="tile"><b>${pu.length?esc(avg(pu).toFixed(2)):'–'}</b><span>Putts per hole</span></div><div class="tile"><b>${sr.length}</b><span>Rounds with stats</span></div></div>`}}
   if(S.stab==='load'){const grp=(key,list)=>{const by={};rs.filter(r=>r[key]).forEach(r=>{(by[r[key]]??=[]).push(r)});return Object.entries(by).map(([k,a])=>({k,n:a.length,ad:avg(a.map(x=>x.d)),best:Math.min(...a.map(x=>x.d))})).sort((a,b)=>a.ad-b.ad)};
     const tbl=(title,key)=>{const g=grp(key);return`<div class="card"><h2>${title}</h2>${g.length?g.map((x,i)=>`<div class="kv"><span><span class="n">${i===0&&g.length>1?'<span class="dot"></span>':''}${esc(x.k)}</span><br><span class="m">${x.n} round${x.n===1?'':'s'} · best diff ${esc(x.best.toFixed(1))}</span></span><b>${esc(x.ad.toFixed(1))}</b></div>`).join(''):'<div class="empty">Pick a loadout when you post to see this.</div>'}</div>`};
-    body=`<p class="note" style="margin:0 0 10px">Average score differential with each pick. Lower is better.</p>${tbl('By character','character')}${tbl('By club','club')}${tbl('By ball','ball')}`}
+    body=`<p class="note" style="margin:0 0 10px">Average score differential with each pick. Lower is better. Differentials already account for season difficulty, so if one season still averages much higher, its adjustment is too small.</p>${tbl('By season','season')}${tbl('By character','character')}${tbl('By club','club')}${tbl('By ball','ball')}`}
   if(S.stab==='courses'){const by={};rs.forEach(r=>{(by[r.course]??=[]).push(r)});const dl=courseDelta(st);
     const rows=Object.entries(by).map(([id,a])=>({id,c:cById(id),n:a.length,avg:avg(a.filter(x=>!x.nine).map(x=>x.score)),best:a.some(x=>!x.nine)?Math.min(...a.filter(x=>!x.nine).map(x=>x.score)):null,ad:avg(a.map(x=>x.d))})).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
     const mx=Math.max(...rows.map(r=>r.n));
@@ -483,15 +495,21 @@ V.more=st=>{const dl=courseDelta(st);return`<div class="card"><h2>Profile</h2><l
 <div class="card"><h2>Courses</h2><p class="note">Ratings are provisional estimates from Hot Shots Golf 2 player guides; no official rating exists. Change them as you learn how each course plays. Slope 113 is average, 155 the maximum. The bold number is your course handicap.</p>
 ${courses().map(c=>`<div class="kv" style="grid-template-columns:minmax(0,1fr) auto auto"><span><span class="n">${esc(c.name)}</span><br><span class="m">${esc(c.rating)} / ${esc(c.slope)} · par ${esc(c.par)}</span>${dl[c.id]?.delta!=null&&Math.abs(dl[c.id].delta)>=1?`<br><span class="m" style="color:var(--acc)">Plays ${esc(Math.abs(dl[c.id].delta).toFixed(1))} ${dl[c.id].delta>0?'harder':'easier'} for you</span>`:''}</span><b>${st.idx==null?'–':esc(chp(st.idx,c))}</b><button class="sm" data-ce="${esc(c.id)}">Edit</button></div>${S.editC===c.id?`<div class="ced"><div style="grid-column:1/-1"><label for="cn">Name</label><input id="cn" value="${esc(c.name)}"></div><div><label for="cra">Rating</label><input id="cra" type="number" step="0.1" inputmode="decimal" value="${esc(c.rating)}"></div><div><label for="csl">Slope</label><input id="csl" type="number" inputmode="numeric" value="${esc(c.slope)}"></div><div><label for="cp">Par</label><input id="cp" type="number" inputmode="numeric" value="${esc(c.par)}"></div></div><div class="btns"><button data-act="cx">Cancel</button>${c.def?'':`<button class="del" data-cd="${esc(c.id)}">Remove</button>`}<button class="go" data-cs="${esc(c.id)}">Save</button></div>`:''}`).join('')}
 <div class="btns"><button data-act="addC">Add a course</button></div></div>
-<p class="note" style="text-align:center">Version ${esc(BUILD)}</p><div class="card"><h2>How your index works</h2><p class="note">Each score becomes a differential: 113 ÷ slope × (score − course rating). Your index averages the lowest 8 of your most recent 20, with fewer and an adjustment until you have 20. A 9-hole score is combined with an expected score for the other nine. An exceptional score (7 or more below your index) lowers your recent differentials by 1 or 2. Once you have 20 scores, Low H.I. is your lowest index in the past year: rises more than 3.0 above it are halved, and the index can't go more than 5.0 above it.</p></div>`};
+<p class="note" style="text-align:center">Version ${esc(BUILD)}</p><div class="card"><h2>How your index works</h2><p class="note">Each score becomes a differential: 113 ÷ slope × (score − course rating). Season makes a course play harder: spring adds 0.5 strokes and 3 slope, fall 1.5 and 7, winter 2.5 and 12, with summer as the base. Your index averages the lowest 8 of your most recent 20, with fewer and an adjustment until you have 20. A 9-hole score is combined with an expected score for the other nine. An exceptional score (7 or more below your index) lowers your recent differentials by 1 or 2. Once you have 20 scores, Low H.I. is your lowest index in the past year: rises more than 3.0 above it are halved, and the index can't go more than 5.0 above it.</p></div>`};
 
 /* ---------- render ---------- */
 function render(){const st=compute(rounds());S.st=st;header(st);$('#main').innerHTML=V[S.tab](st);
   document.querySelectorAll('#nav button').forEach(b=>b.dataset.tab===S.tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   drawCharts(st)}
+function openAssign(j){S.assignJ=j;S.aq='';drawAssign()}
+function drawAssign(){const fol=new Set(S.profile?.following||[]);const t=(S.aq||'').toLowerCase();const taken=new Set(Object.values(S.post.others||{}).map(g=>g.id));
+  const pool=S.golfers.filter(g=>g.id!==S.user.id&&g.name);const row=g=>`<button class="pick" data-assignto="${esc(g.id)}" ${taken.has(g.id)?'disabled':''}><span><span class="n">${esc(g.name)}</span><br><span class="m">ID ${esc(gid(g.id))} · ${esc(hx(g.idx))}</span></span>${chev}</button>`;
+  const list=t?pool.filter(g=>g.name.toLowerCase().includes(t)||gid(g.id).includes(t)):pool.filter(g=>fol.has(g.id));
+  $('#sheet').innerHTML=`<div class="sheet"><div class="card" data-stop><h2>Who played ${esc(S.post.card[S.assignJ]?.name||'this row')}?</h2><input id="aq" placeholder="Search golfers by name or ID" value="${esc(S.aq)}"><div id="alist" style="margin-top:8px">${t?'':'<h3>Following</h3>'}${list.map(row).join('')||`<div class="empty">${t?'No golfers found.':'Search above, or follow friends in Lookup.'}</div>`}</div><div class="btns">${S.post.others?.[S.assignJ]?'<button class="del" data-act="unassign">Remove</button>':''}<button data-act="close">Not on the app</button></div></div></div>`;
+  const i=$('#aq');i.focus();i.setSelectionRange(i.value.length,i.value.length)}
 function openRound(id){const r=S.st.rs.find(x=>x.id===id);if(!r)return;S.armed=null;const c=cById(r.course);
   const hs=r.holes?holeIdx({nine:r.nine}).map(k=>r.holes[k]):null;
-  $('#sheet').innerHTML=`<div class="sheet"><div class="card" data-stop><h2>${esc(c.name)}</h2><div class="kv"><span>Date</span><b>${esc(fd(r.date))}</b></div><div class="kv"><span>Holes · type</span><b>${esc(holesLabel(r))} · ${esc(TYPES[r.type||'H'])}</b></div>${loadLabel(r)?`<div class="kv"><span>Loadout</span><b>${esc(loadLabel(r))}</b></div>`:''}<div class="kv"><span>Score</span><b>${esc(r.score)}</b></div>${hs?`<div class="kv"><span>By hole</span><b style="font-size:13px;text-align:right">${esc(hs.join(' '))}</b></div>`:''}${r.stats?.putts?`<div class="kv"><span>Putts</span><b>${esc(r.stats.putts.filter(x=>x!==''&&x!=null).reduce((s,x)=>s+ +x,0))}</b></div>`:''}<div class="kv"><span>Differential</span><b>${esc(r.d.toFixed(1))}${r.esr?' (exceptional score)':''}</b></div>${r.approx?'<p class="note">9-hole score posted before you had an index, so its differential is doubled as an estimate.</p>':''}<div class="btns"><button class="del" data-act="delR" data-id="${esc(id)}">Delete</button><button class="go" data-act="editR" data-id="${esc(id)}">Edit</button></div><div class="btns"><button data-act="close">Close</button></div></div></div>`}
+  $('#sheet').innerHTML=`<div class="sheet"><div class="card" data-stop><h2>${esc(c.name)}</h2><div class="kv"><span>Date</span><b>${esc(fd(r.date))}</b></div><div class="kv"><span>Holes · season · type</span><b>${esc(holesLabel(r))} · ${esc(r.season||'Summer')} · ${esc(TYPES[r.type||'H'])}</b></div>${r.played_with?.length?`<div class="kv"><span>Played with</span><b>${esc(r.played_with.filter(x=>x.id!==S.user.id).map(x=>x.name).join(', '))}</b></div>`:''}${r.posted_by?`<div class="kv"><span>Logged by</span><b>${esc(S.golfers.find(g=>g.id===r.posted_by)?.name||'Partner')}</b></div>`:''}${loadLabel(r)?`<div class="kv"><span>Loadout</span><b>${esc(loadLabel(r))}</b></div>`:''}<div class="kv"><span>Score</span><b>${esc(r.score)}</b></div>${hs?`<div class="kv"><span>By hole</span><b style="font-size:13px;text-align:right">${esc(hs.join(' '))}</b></div>`:''}${r.stats?.putts?`<div class="kv"><span>Putts</span><b>${esc(r.stats.putts.filter(x=>x!==''&&x!=null).reduce((s,x)=>s+ +x,0))}</b></div>`:''}<div class="kv"><span>Differential</span><b>${esc(r.d.toFixed(1))}${r.esr?' (exceptional score)':''}</b></div>${r.approx?'<p class="note">9-hole score posted before you had an index, so its differential is doubled as an estimate.</p>':''}<div class="btns"><button class="del" data-act="delR" data-id="${esc(id)}">Delete</button><button class="go" data-act="editR" data-id="${esc(id)}">Edit</button></div><div class="btns"><button data-act="close">Close</button></div></div></div>`}
 function syncScore(){const p=S.post;if(p.method==='total')return;const f=filled(p);p.score=f.length?String(f.reduce((s,k)=>s+ +p.holes[k],0)):'';const t=$('#htot');if(t)t.textContent=totText(p)}
 function updatePv(){const p=S.post,sc=+p.score,lim=p.nine?[9,100]:[18,200];const b=$('[data-act=review]');if(b)b.disabled=!(sc>=lim[0]&&sc<=lim[1]);const v=$('#pv');if(v)v.innerHTML=pvText()}
 const blankArr=()=>Array(18).fill('');
@@ -522,16 +540,18 @@ document.addEventListener('click',async e=>{
       await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});$('#aerr').textContent='If that email has an account, a reset link is on its way.'}
     return}
   if(d.seg){const v=d.v;
-    if(d.seg==='nine'){S.post.nine=v||null}else if(d.seg==='type')S.post.type=v;else if(d.seg==='method'){S.post.method=v;S.scan=null;S.post.scanNote='';if(v!=='total'){S.post.holes??=blankArr();S.post.putts??=blankArr();S.post.fir??=Array(18).fill(false);S.post.gir??=Array(18).fill(false)}}
+    if(d.seg==='nine'){S.post.nine=v||null}else if(d.seg==='type')S.post.type=v;else if(d.seg==='season'){S.post.season=v;ls.set('hsh-season',v)}else if(d.seg==='method'){S.post.method=v;S.scan=null;S.post.scanNote='';if(v!=='total'){S.post.holes??=blankArr();S.post.putts??=blankArr();S.post.fir??=Array(18).fill(false);S.post.gir??=Array(18).fill(false)}}
     else if(d.seg==='sort')S.sort=v;else if(d.seg==='lnine')S.lnine=v||null;else if(d.seg==='lstats')S.lstats=!!v;else if(d.seg==='cnine')S.calc.nine=v||null;
     render();return}
   if(d.scanpick!==undefined){applyScan(+d.scanpick);return}
+  if(d.assign!==undefined){openAssign(+d.assign);return}
+  if(d.assignto){const g=S.golfers.find(x=>x.id===d.assignto);S.post.others={...(S.post.others||{}),[S.assignJ]:{id:g.id,name:g.name}};$('#sheet').innerHTML='';render();return}
   if(d.stab){S.stab=d.stab;render();return}
   if(d.tab){S.tab=d.tab;S.view=null;S.armed=null;if(d.tab==='post'&&S.post.step===5)S.post={step:1};scrollTo(0,0);render();return}
   if(d.round){openRound(d.round);return}
   if(d.golfer){S.view=d.golfer;render();scrollTo(0,0);return}
   if(d.follow){await setFollow(d.follow,!(S.profile.following||[]).includes(d.follow));return}
-  if(d.pick){const L=lastLoad();S.post={character:L.character||'',club:L.club||'Standard',ball:L.ball||'Standard',...S.post,course:d.pick,step:2,date:S.post.date||today(),type:S.post.type||'H',method:S.post.method||'total'};render();return}
+  if(d.pick){const L=lastLoad();S.post={season:ls.get('hsh-season')||'Summer',character:L.character||'',club:L.club||'Standard',ball:L.ball||'Standard',...S.post,course:d.pick,step:2,date:S.post.date||today(),type:S.post.type||'H',method:S.post.method||'total'};render();return}
   if(d.lpick){S.live={course:d.lpick,nine:S.lnine||null,stats:!!S.lstats,i:0,holes:blankArr(),putts:blankArr(),fir:Array(18).fill(false),gir:Array(18).fill(false),date:today()};saveLive();render();return}
   if(d.ls){const L=S.live,k=holeIdx(L)[L.i];L.holes[k]=d.ls;saveLive();if(!L.stats&&L.i<holeIdx(L).length-1)L.i++;render();return}
   if(d.lp!==undefined&&S.live){const L=S.live,k=holeIdx(L)[L.i];L.putts[k]=d.lp;saveLive();render();return}
@@ -550,20 +570,25 @@ document.addEventListener('click',async e=>{
     case'toEntry':S.post.date=$('#pdate')?.value||S.post.date;S.post.step=3;render();scrollTo(0,0);break;
     case'review':S.post.step=4;render();scrollTo(0,0);break;
     case'save':{const p=S.post;b.disabled=true;b.textContent='Posting…';const prev=S.st.idx;
-      const it={id:p.edit,course:p.course,score:Math.round(+p.score),date:p.date,who:(p.who||'').trim(),nine:p.nine||null,type:p.type||'H',character:p.character||null,club:p.club||'Standard',ball:p.ball||'Standard'};ls.set('hsh-load',JSON.stringify({character:it.character,club:it.club,ball:it.ball}));
+      const it={id:p.edit,course:p.course,score:Math.round(+p.score),date:p.date,who:(p.who||'').trim(),nine:p.nine||null,type:p.type||'H',character:p.character||null,club:p.club||'Standard',ball:p.ball||'Standard',season:p.season||'Summer'};ls.set('hsh-load',JSON.stringify({character:it.character,club:it.club,ball:it.ball}));
+      const partners=Object.entries(p.others||{}).map(([j,g])=>({j:+j,id:g.id,name:g.name}));if(partners.length)it.played_with=[{id:S.user.id,name:S.profile.name},...partners.map(x=>({id:x.id,name:x.name}))];
       if(p.method!=='total'){it.holes=p.holes.map(v=>+v>0?+v:0);if(p.method==='stats')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:p.fir,gir:p.gir};if(p.method==='putts')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:null,gir:null}}
       if(!await saveRound(it,!!p.edit)){b.disabled=false;b.textContent='Try again';break}
+      let sent=0;for(const x of partners){const c=p.card[x.j];const k=holeIdx(p);const hs=Array.from({length:18},(_,h)=>k.includes(h)&&+c.strokes?.[h]>0?+c.strokes[h]:0);const sc=k.reduce((s,h)=>s+hs[h],0);
+        const rd={course:it.course,score:sc,date:it.date,nine:it.nine,type:it.type,season:it.season,holes:hs,stats:{putts:Array.from({length:18},(_,h)=>c.putts?.[h]??null),fir:null,gir:null},character:c.character||null,club:null,ball:null,played_with:it.played_with};
+        const{error}=await sb.from('shared_rounds').insert({user_id:x.id,round:rd});if(!error)sent++}
       if(p.fromLive){S.live=null;saveLive()}
       const nx=compute(rounds()).idx,left=3-S.rounds.length;
-      S.post={step:5,msg:prev==null?(nx==null?`${left} more score${left===1?'':'s'} until you have an index.`:'You have your first Handicap Index!'):nx===prev?'Your index is unchanged.':`Your index went ${nx<prev?'down':'up'} from ${hx(prev)}.`};S.first=false;render();break}
+      S.post={step:5,sent,msg:prev==null?(nx==null?`${left} more score${left===1?'':'s'} until you have an index.`:'You have your first Handicap Index!'):nx===prev?'Your index is unchanged.':`Your index went ${nx<prev?'down':'up'} from ${hx(prev)}.`};S.first=false;render();break}
     case'again':S.post={step:1};render();break;
     case'close':$('#sheet').innerHTML='';break;
+    case'unassign':{const o={...S.post.others};delete o[S.assignJ];S.post.others=o;$('#sheet').innerHTML='';render();break}
     case'editR':{const r=S.rounds.find(x=>x.id===d.id);$('#sheet').innerHTML='';const m=r.stats?(r.stats.fir?'stats':'putts'):r.holes?'hbh':'total';
-      S.post={step:3,edit:r.id,character:r.character||'',club:r.club||'Standard',ball:r.ball||'Standard',course:r.course,score:String(r.score),date:r.date,who:r.who,nine:r.nine,type:r.type||'H',method:m,holes:r.holes?r.holes.map(v=>v?String(v):''):blankArr(),putts:r.stats?.putts?r.stats.putts.map(v=>v==null?'':String(v)):blankArr(),fir:r.stats?.fir||Array(18).fill(false),gir:r.stats?.gir||Array(18).fill(false)};S.tab='post';render();scrollTo(0,0);break}
+      S.post={step:3,edit:r.id,season:r.season||'Summer',character:r.character||'',club:r.club||'Standard',ball:r.ball||'Standard',course:r.course,score:String(r.score),date:r.date,who:r.who,nine:r.nine,type:r.type||'H',method:m,holes:r.holes?r.holes.map(v=>v?String(v):''):blankArr(),putts:r.stats?.putts?r.stats.putts.map(v=>v==null?'':String(v)):blankArr(),fir:r.stats?.fir||Array(18).fill(false),gir:r.stats?.gir||Array(18).fill(false)};S.tab='post';render();scrollTo(0,0);break}
     case'delR':if(S.armed===d.id){S.armed=null;$('#sheet').innerHTML='';await delRound(d.id)}else{S.armed=d.id;b.textContent='Tap again to delete'}break;
     case'lprev':S.live.i--;saveLive();render();break;
     case'lnext':{const L=S.live;if(L.i<holeIdx(L).length-1){L.i++;saveLive();render();break}
-      S.post={...lastLoad(),step:4,fromLive:true,course:L.course,nine:L.nine,type:'H',date:L.date,method:L.stats?'stats':'hbh',holes:[...L.holes],putts:[...L.putts],fir:[...L.fir],gir:[...L.gir]};syncScore();S.tab='post';render();scrollTo(0,0);break}
+      S.post={...lastLoad(),season:ls.get('hsh-season')||'Summer',step:4,fromLive:true,course:L.course,nine:L.nine,type:'H',date:L.date,method:L.stats?'stats':'hbh',holes:[...L.holes],putts:[...L.putts],fir:[...L.fir],gir:[...L.gir]};syncScore();S.tab='post';render();scrollTo(0,0);break}
     case'ldiscard':if(S.armed==='live'){S.armed=null;S.live=null;saveLive();render()}else{S.armed='live';render()}break;
     case'lback':S.view=null;render();break;
     case'cx':S.editC=null;render();break;
@@ -573,6 +598,7 @@ document.addEventListener('click',async e=>{
   }
 });
 document.addEventListener('input',e=>{const t=e.target;
+  if(t.id==='aq'){S.aq=t.value;drawAssign();return}
   if(t.id==='cq'){S.post.q=t.value;$('#clist').innerHTML=courseList(t.value)}
   if(t.id==='lq'&&S.tab==='live'){S.lq2=t.value;$('#llist2').innerHTML=courseList(t.value,'lpick');return}
   if(t.id==='lq'){S.lq=t.value;const p=t.selectionStart;render();const n=$('#lq');n.focus();n.setSelectionRange(p,p)}
@@ -602,7 +628,7 @@ document.addEventListener('change',e=>{const t=e.target;
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261217080759';
+const BUILD='20261217081222';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;try{sessionStorage.setItem('hsh-resume',JSON.stringify({tab:S.tab,post:S.post,stab:S.stab,y:scrollY}))}catch(e){}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}

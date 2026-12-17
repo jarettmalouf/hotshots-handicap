@@ -51,3 +51,20 @@ create policy "Golfers manage their own courses" on user_courses for all to auth
 alter table rounds add column if not exists character text;
 alter table rounds add column if not exists club text;
 alter table rounds add column if not exists ball text;
+alter table rounds add column if not exists season text default 'Summer';
+
+-- Rounds posted for playing partners (Dec 2026). The poster drops a round in; the partner's app imports it into their own rounds.
+alter table rounds add column if not exists played_with jsonb;
+alter table rounds add column if not exists posted_by uuid;
+create table if not exists shared_rounds (
+  id uuid primary key default gen_random_uuid(),
+  posted_by uuid not null default auth.uid() references auth.users on delete cascade,
+  user_id uuid not null references auth.users on delete cascade,
+  round jsonb not null,
+  imported boolean not null default false,
+  created_at timestamptz default now()
+);
+alter table shared_rounds enable row level security;
+create policy "Post rounds for partners" on shared_rounds for insert to authenticated with check (posted_by = auth.uid() and user_id <> auth.uid());
+create policy "See rounds you sent or received" on shared_rounds for select to authenticated using (user_id = auth.uid() or posted_by = auth.uid());
+create policy "Mark received rounds imported" on shared_rounds for update to authenticated using (user_id = auth.uid());
