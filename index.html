@@ -110,6 +110,7 @@ button:disabled{opacity:.45;cursor:default}
 .note{font-size:13px;color:var(--mute)}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}
 .seg button{padding:0 6px;font-size:15px}
+.segphoto{display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:10px;border:1px solid var(--green);background:var(--green);color:#fff;font-weight:600;font-size:15px;margin:0;cursor:pointer;text-align:center}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
 .tabs{display:flex;gap:6px;overflow-x:auto;margin:0 0 14px;padding-bottom:2px;scrollbar-width:none}
 .tabs button{flex:none;min-height:38px;font-size:14px;padding:0 14px;border-radius:19px}
@@ -384,12 +385,11 @@ V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<
     <div class="row3"><div><label for="pchar">Character</label><select id="pchar"><option value="">—</option>${CHARS.map(c=>`<option ${p.character===c?'selected':''}>${esc(c)}</option>`).join('')}${p.character&&!CHARS.includes(p.character)?`<option selected>${esc(p.character)}</option>`:''}</select></div>
     <div><label for="pclub">Club</label><select id="pclub">${CLUBS.map(c=>`<option ${(p.club||'Standard')===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
     <div><label for="pball">Ball</label><select id="pball">${BALLS.map(c=>`<option ${(p.ball||'Standard')===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div></div>
-    <label>How do you want to enter it?</label>${seg('method',p.method||'total',[['total','Total'],['hbh','By hole'],['stats','With stats'],['photo','From photo']])}
+    <label>How do you want to enter it?</label><div class="seg" role="group">${[['total','Total'],['hbh','By hole'],['stats','With stats']].map(([v,l])=>`<button type="button" data-seg="method" data-v="${v}" aria-pressed="${(p.method||'total')===v}">${l}</button>`).join('')}<label for="photoq" class="segphoto">From photo</label></div><input id="photoq" type="file" accept="image/*" hidden>
     <div class="btns"><button data-act="back">Back</button><button class="go" data-act="toEntry" ${p.date?'':'disabled'}>Next</button></div></div>`;
   if(p.step===3){const sc=+p.score||0,lim=p.nine?[9,100]:[18,200];
     return`<div class="card">${steps}<h2>${p.edit?'Edit score':'Enter score'}</h2><div class="m" style="margin-bottom:8px">${esc(c.name)} · ${esc(holesLabel(p)==='18'?'18 holes':holesLabel(p))} · ${esc(p.season||'Summer')} · ${esc(TYPES[p.type||'H'])} · ${esc(fd(p.date))}</div>
     ${entryHTML(p)}
-    <label for="pnote">Note (optional)</label><input id="pnote" maxlength="60" placeholder="Character, wind, clubs" value="${esc(p.who||'')}">
     ${p.method==='photo'?'':`<div id="pv" class="math">${pvText()}</div>`}
     <div class="btns"><button data-act="toSetup">Back</button>${p.method==='photo'?'':`<button class="go" data-act="review" ${sc>=lim[0]&&sc<=lim[1]?'':'disabled'}>Review</button>`}</div></div>`}
   if(p.step===4){const sc=+p.score,t=rate(c,p.nine,p.season),miss=p.method!=='total'?holeIdx(p).length-filled(p).length:0;
@@ -603,7 +603,6 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='lq'&&S.tab==='live'){S.lq2=t.value;$('#llist2').innerHTML=courseList(t.value,'lpick');return}
   if(t.id==='lq'){S.lq=t.value;const p=t.selectionStart;render();const n=$('#lq');n.focus();n.setSelectionRange(p,p)}
   if(t.id==='pdate'){S.post.date=t.value;const b=$('[data-act=toEntry]');if(b)b.disabled=!t.value}
-  if(t.id==='pnote')S.post.who=t.value;
   if(t.id==='pscore'){S.post.score=t.value;updatePv()}
   if(t.classList.contains('hole')){S.post.holes[+t.dataset.h]=t.value;syncScore();updatePv();if(+t.value>1){const nx=holeIdx(S.post)[holeIdx(S.post).indexOf(+t.dataset.h)+1];const n=nx!=null&&(S.post.method==='stats'?$('#pt'+t.dataset.h):$('#h'+nx));if(n)n.focus()}}
   if(t.classList.contains('putt')){S.post.putts[+t.dataset.h]=t.value;if(t.value!==''){const nx=holeIdx(S.post)[holeIdx(S.post).indexOf(+t.dataset.h)+1];if(nx!=null)$('#h'+nx)?.focus()}}
@@ -618,6 +617,7 @@ async function readScan(file){S.scan={busy:true};render();
     if(pls.length===1)applyScan(0);else if(hit>=0)applyScan(hit);else render()}
   catch(err){S.scan={err:'Couldn’t read that photo: '+(err.message||err)};render()}}
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='photoq'&&t.files?.[0]){S.post.date=$('#pdate')?.value||S.post.date||today();S.post.method='photo';S.post.scanNote='';S.post.step=3;scrollTo(0,0);readScan(t.files[0]);return}
   if(t.id==='photo'&&t.files?.[0]){readScan(t.files[0]);return}
   if(t.id==='pchar'){S.post.character=t.value;return}
   if(t.id==='pclub'){S.post.club=t.value;return}
@@ -628,7 +628,7 @@ document.addEventListener('change',e=>{const t=e.target;
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261217081222';
+const BUILD='20261217081434';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;try{sessionStorage.setItem('hsh-resume',JSON.stringify({tab:S.tab,post:S.post,stab:S.stab,y:scrollY}))}catch(e){}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}
