@@ -192,7 +192,9 @@ const CHARS=['Sam','Mel','Cedric','Dottie','Freddie','Jesse','Spike','Chip','Roc
 const CLUBS=['Standard','Big Air','Turbo Spin','Pinhole','Beginners'];
 const BALLS=['Standard','Straight','Comical','Big Air','Turbo Spin','Beginners'];
 const charFromCard=n=>{if(!n)return null;const t=n.toLowerCase().replace(/[^a-z]/g,'');return CHARS.find(c=>{const k=c.toLowerCase().replace(/[^a-z]/g,'');return k===t||(t.length>=3&&(k.startsWith(t)||k.endsWith(t.replace(/^s/,'')))) })||null};
-const lastLoad=()=>{try{return JSON.parse(ls.get('hsh-load')||'{}')}catch(e){return{}}};
+const lastLoad=()=>{const mine=[...S.rounds].filter(r=>!r.posted_by).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0];
+  if(mine&&(mine.character||mine.club||mine.ball))return{character:mine.character||'',club:mine.club||'Standard',ball:mine.ball||'Standard',season:mine.season||'Summer'};
+  try{const l=JSON.parse(ls.get('hsh-load')||'{}');return{...l,season:ls.get('hsh-season')||l.season}}catch(e){return{}}};
 const loadLabel=r=>[r.character,r.club&&r.club!=='Standard'?r.club+' club':'',r.ball&&r.ball!=='Standard'?r.ball+' ball':''].filter(Boolean).join(' · ');
 
 /* Provisional ratings from player guides; see the spec. Ids kept from the first version so old rounds still match. */
@@ -551,7 +553,7 @@ document.addEventListener('click',async e=>{
   if(d.round){openRound(d.round);return}
   if(d.golfer){S.view=d.golfer;render();scrollTo(0,0);return}
   if(d.follow){await setFollow(d.follow,!(S.profile.following||[]).includes(d.follow));return}
-  if(d.pick){const L=lastLoad();S.post={season:ls.get('hsh-season')||'Summer',character:L.character||'',club:L.club||'Standard',ball:L.ball||'Standard',...S.post,course:d.pick,step:2,date:S.post.date||today(),type:S.post.type||'H',method:S.post.method||'total'};render();return}
+  if(d.pick){const L=lastLoad();const keep=Object.fromEntries(Object.entries(S.post).filter(([k,v])=>v!=null&&v!==''));S.post={season:L.season||'Summer',character:L.character||'',club:L.club||'Standard',ball:L.ball||'Standard',...keep,course:d.pick,step:2,date:S.post.date||today(),type:S.post.type||'H',method:S.post.method||'total'};render();return}
   if(d.lpick){S.live={course:d.lpick,nine:S.lnine||null,stats:!!S.lstats,i:0,holes:blankArr(),putts:blankArr(),fir:Array(18).fill(false),gir:Array(18).fill(false),date:today()};saveLive();render();return}
   if(d.ls){const L=S.live,k=holeIdx(L)[L.i];L.holes[k]=d.ls;saveLive();if(!L.stats&&L.i<holeIdx(L).length-1)L.i++;render();return}
   if(d.lp!==undefined&&S.live){const L=S.live,k=holeIdx(L)[L.i];L.putts[k]=d.lp;saveLive();render();return}
@@ -588,7 +590,7 @@ document.addEventListener('click',async e=>{
     case'delR':if(S.armed===d.id){S.armed=null;$('#sheet').innerHTML='';await delRound(d.id)}else{S.armed=d.id;b.textContent='Tap again to delete'}break;
     case'lprev':S.live.i--;saveLive();render();break;
     case'lnext':{const L=S.live;if(L.i<holeIdx(L).length-1){L.i++;saveLive();render();break}
-      S.post={...lastLoad(),season:ls.get('hsh-season')||'Summer',step:4,fromLive:true,course:L.course,nine:L.nine,type:'H',date:L.date,method:L.stats?'stats':'hbh',holes:[...L.holes],putts:[...L.putts],fir:[...L.fir],gir:[...L.gir]};syncScore();S.tab='post';render();scrollTo(0,0);break}
+      S.post={season:'Summer',...lastLoad(),step:4,fromLive:true,course:L.course,nine:L.nine,type:'H',date:L.date,method:L.stats?'stats':'hbh',holes:[...L.holes],putts:[...L.putts],fir:[...L.fir],gir:[...L.gir]};syncScore();S.tab='post';render();scrollTo(0,0);break}
     case'ldiscard':if(S.armed==='live'){S.armed=null;S.live=null;saveLive();render()}else{S.armed='live';render()}break;
     case'lback':S.view=null;render();break;
     case'cx':S.editC=null;render();break;
@@ -628,7 +630,7 @@ document.addEventListener('change',e=>{const t=e.target;
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261217081434';
+const BUILD='20261217084236';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;try{sessionStorage.setItem('hsh-resume',JSON.stringify({tab:S.tab,post:S.post,stab:S.stab,y:scrollY}))}catch(e){}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}
