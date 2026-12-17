@@ -196,7 +196,7 @@ let S={user:null,profile:null,rounds:[],cov:{},golfers:[],tab:'home',post:{step:
 const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let deferred=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(S.ob==='install')renderOb()});
-if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
 
 /* ---------- handicap math (World Handicap System) ---------- */
 const courses=()=>{const m={};DEFAULTS.forEach(c=>m[c.id]={...c,def:true});Object.values(S.cov).forEach(c=>{m[c.id]={...(m[c.id]||{}),...c}});return Object.values(m).filter(c=>!c.gone).sort((a,b)=>(a.order??99)-(b.order??99)||a.id.localeCompare(b.id,undefined,{numeric:true}))};
@@ -447,7 +447,7 @@ V.more=st=>{const dl=courseDelta(st);return`<div class="card"><h2>Profile</h2><l
 <div class="card"><h2>Courses</h2><p class="note">Ratings are provisional estimates from Hot Shots Golf 2 player guides; no official rating exists. Change them as you learn how each course plays. Slope 113 is average, 155 the maximum. The bold number is your course handicap.</p>
 ${courses().map(c=>`<div class="kv" style="grid-template-columns:minmax(0,1fr) auto auto"><span><span class="n">${esc(c.name)}</span><br><span class="m">${esc(c.rating)} / ${esc(c.slope)} · par ${esc(c.par)}</span>${dl[c.id]?.delta!=null&&Math.abs(dl[c.id].delta)>=1?`<br><span class="m" style="color:var(--acc)">Plays ${esc(Math.abs(dl[c.id].delta).toFixed(1))} ${dl[c.id].delta>0?'harder':'easier'} for you</span>`:''}</span><b>${st.idx==null?'–':esc(chp(st.idx,c))}</b><button class="sm" data-ce="${esc(c.id)}">Edit</button></div>${S.editC===c.id?`<div class="ced"><div style="grid-column:1/-1"><label for="cn">Name</label><input id="cn" value="${esc(c.name)}"></div><div><label for="cra">Rating</label><input id="cra" type="number" step="0.1" inputmode="decimal" value="${esc(c.rating)}"></div><div><label for="csl">Slope</label><input id="csl" type="number" inputmode="numeric" value="${esc(c.slope)}"></div><div><label for="cp">Par</label><input id="cp" type="number" inputmode="numeric" value="${esc(c.par)}"></div></div><div class="btns"><button data-act="cx">Cancel</button>${c.def?'':`<button class="del" data-cd="${esc(c.id)}">Remove</button>`}<button class="go" data-cs="${esc(c.id)}">Save</button></div>`:''}`).join('')}
 <div class="btns"><button data-act="addC">Add a course</button></div></div>
-<div class="card"><h2>How your index works</h2><p class="note">Each score becomes a differential: 113 ÷ slope × (score − course rating). Your index averages the lowest 8 of your most recent 20, with fewer and an adjustment until you have 20. A 9-hole score is combined with an expected score for the other nine. An exceptional score (7 or more below your index) lowers your recent differentials by 1 or 2. Once you have 20 scores, Low H.I. is your lowest index in the past year: rises more than 3.0 above it are halved, and the index can't go more than 5.0 above it.</p></div>`};
+<p class="note" style="text-align:center">Version ${esc(BUILD)}</p><div class="card"><h2>How your index works</h2><p class="note">Each score becomes a differential: 113 ÷ slope × (score − course rating). Your index averages the lowest 8 of your most recent 20, with fewer and an adjustment until you have 20. A 9-hole score is combined with an expected score for the other nine. An exceptional score (7 or more below your index) lowers your recent differentials by 1 or 2. Once you have 20 scores, Low H.I. is your lowest index in the past year: rises more than 3.0 above it are halved, and the index can't go more than 5.0 above it.</p></div>`};
 
 /* ---------- render ---------- */
 function render(){const st=compute(rounds());S.st=st;header(st);$('#main').innerHTML=V[S.tab](st);
@@ -551,6 +551,14 @@ document.addEventListener('change',e=>{const t=e.target;
   if(t.id==='ccourse'){S.calc.course=t.value;render()}
 });
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
+
+/* ---------- live updates ---------- */
+const BUILD='20261217072131';
+let reloading=false;
+async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;const busy=S.tab==='post'&&S.post.step>1&&S.post.step<5;if(busy){$('#status').textContent='Update ready — it will load after you post.';reloading=false;return}
+  try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkUpdate()});
+setInterval(checkUpdate,60000);checkUpdate();
 
 /* ---------- start ---------- */
 try{S.live=JSON.parse(ls.get('hsh-live')||'null')}catch(e){S.live=null}
