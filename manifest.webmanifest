@@ -1,6 +1,6 @@
 {
   "name": "Hot Shots Handicap",
-  "short_name": "Handicap",
+  "short_name": "Hot Shots",
   "description": "Post your Hot Shots Golf rounds and track your handicap index.",
   "start_url": "./",
   "scope": "./",

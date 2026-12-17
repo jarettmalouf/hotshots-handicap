@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Handicap">
+<meta name="apple-mobile-web-app-title" content="Hot Shots">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
@@ -239,8 +239,8 @@ function renderOb(){
   const o=$('#ob');let h='';
   if(S.ob==='welcome')h=`${prog(1)}<h1>Know your <em>handicap.</em></h1><p>Post your Hot Shots Golf rounds and get a real Handicap Index, worked out the way official golf apps do it.</p><div class="art">${flagArt}</div><button class="go wide" data-ob="next">Get started</button>`;
   if(S.ob==='install'){
-    const steps=isIOS?`<li><span>Tap ${shareI} <b>Share</b> at the bottom of Safari</span></li><li><span>Scroll down and tap ${plusI} <b>Add to Home Screen</b></span></li><li><span>Tap <b>Add</b>, then open <b>Handicap</b> from your home screen</span></li>`
-      :`<li><span>Tap ${dotsI} the menu in the top corner of your browser</span></li><li><span>Tap <b>Install app</b> or <b>Add to Home screen</b></span></li><li><span>Open <b>Handicap</b> from your home screen</span></li>`;
+    const steps=isIOS?`<li><span>Tap ${shareI} <b>Share</b> at the bottom of Safari</span></li><li><span>Scroll down and tap ${plusI} <b>Add to Home Screen</b></span></li><li><span>Tap <b>Add</b>, then open <b>Hot Shots</b> from your home screen</span></li>`
+      :`<li><span>Tap ${dotsI} the menu in the top corner of your browser</span></li><li><span>Tap <b>Install app</b> or <b>Add to Home screen</b></span></li><li><span>Open <b>Hot Shots</b> from your home screen</span></li>`;
     h=`${prog(2)}<h1>Add it to your <em>home screen.</em></h1><p id="instp">It installs like an app. No App Store needed.</p>${deferred?`<div class="btns"><button class="go" data-ob="prompt">Install app</button></div><p style="font-size:14px">Or do it by hand:</p>`:''}<ol class="howto">${steps}</ol>${isIOS?'<p style="font-size:14px">Using Chrome on iPhone? Open this page in Safari first.</p>':''}<div style="flex:1"></div><div class="btns"><button class="ghost" data-ob="skip">Continue in browser</button></div>`;
   }
   if(S.ob==='auth'){const up=S.authMode==='signup';
@@ -477,7 +477,7 @@ document.addEventListener('click',async e=>{
   if(b.classList.contains('sheet')){if(!e.target.closest('[data-stop]'))$('#sheet').innerHTML='';return}
   if(d.ob){
     if(d.ob==='next'){ls.set('hsh-seen','1');standalone()?showOb('auth'):showOb('install')}
-    else if(d.ob==='prompt'&&deferred){deferred.prompt();const c=await deferred.userChoice.catch(()=>({}));deferred=null;renderOb();if(c.outcome==='accepted')$('#instp').textContent='Installed! Open Handicap from your home screen to create your account, or continue here.'}
+    else if(d.ob==='prompt'&&deferred){deferred.prompt();const c=await deferred.userChoice.catch(()=>({}));deferred=null;renderOb();if(c.outcome==='accepted')$('#instp').textContent='Installed! Open Hot Shots from your home screen to create your account, or continue here.'}
     else if(d.ob==='skip'){ls.set('hsh-skip','1');showOb('auth')}
     else if(d.ob==='signin'){S.authMode='signin';showOb('auth')}
     else if(d.ob==='signup'){S.authMode='signup';showOb('auth')}
