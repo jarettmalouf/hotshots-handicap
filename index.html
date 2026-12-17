@@ -132,6 +132,7 @@ button:disabled{opacity:.45;cursor:default}
 .hl div{background:var(--bg);border-radius:10px;padding:10px}
 .hl b{display:block;font:800 26px/1 "Barlow Condensed",sans-serif}
 .hl span{font-size:12px;color:var(--mute)}
+.scanbtn{display:flex;gap:10px;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--green);color:#fff;font-weight:600;cursor:pointer;margin:0}
 .calc .big{color:var(--acc);text-align:center;font-size:96px;margin-top:10px}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .sheet .card{width:100%;max-width:560px;margin:0;border-radius:18px 18px 0 0;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));max-height:90svh;overflow:auto}
@@ -326,10 +327,25 @@ const filled=p=>holeIdx(p).filter(k=>+(p.holes?.[k])>0);
 const projIdx=sc=>compute([...rounds().filter(r=>r.id!==S.post.edit),{id:'_n',course:S.post.course,score:sc,nine:S.post.nine,date:S.post.date||today(),at:'~'}]).idx;
 function pvText(){const p=S.post,sc=+p.score;if(!sc)return p.method==='total'?'Enter your total strokes.':'Fill in each hole.';
   const c=cById(p.course),t=rate(c,p.nine);return`Differential ${p.nine?'(9 holes) ':''}<b>${esc(((113/t.slope)*(sc-t.cr)).toFixed(1))}</b> = 113 ÷ ${esc(t.slope)} × (${esc(sc)} − ${esc(t.cr)}). Index after posting: <b>${esc(hx(projIdx(sc)))}</b>.`}
+function photoHTML(p){const sc=S.scan;
+  return`<div class="scan"><label class="go scanbtn" for="photo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>${sc?.busy?'Reading scorecard…':'Take or choose a scorecard photo'}</label><input id="photo" type="file" accept="image/*" hidden ${sc?.busy?'disabled':''}>
+  <p class="note">Use the end-of-round Stroke Play screen. Get the whole card in frame, straight on, with no glare.</p>
+  ${sc?.err?`<div class="warn">${esc(sc.err)}</div>`:''}
+  ${sc?.players?.length>1?`<h3>Which row is you?</h3>${sc.players.map((pl,i)=>`<button class="pick" data-scanpick="${i}"><span><span class="n">${esc(pl.name||'Player '+(i+1))}</span><br><span class="m">${esc(sumOf(pl.strokes)||'?')} strokes</span></span>${chev}</button>`).join('')}`:''}</div>`}
+const sumOf=a=>(a||[]).reduce((s,x)=>s+(+x||0),0);
+function applyScan(i){const pl=S.scan.players[i],p=S.post;ls.set('hsh-player',pl.name||'');
+  p.holes=Array.from({length:18},(_,k)=>pl.strokes?.[k]!=null?String(pl.strokes[k]):'');p.putts=Array.from({length:18},(_,k)=>pl.putts?.[k]!=null?String(pl.putts[k]):'');
+  p.fir=Array(18).fill(false);p.gir=Array(18).fill(false);p.method='putts';
+  const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);p.score=f.length?String(sum):'';
+  const exp=p.nine==='front'?pl.out:p.nine==='back'?pl.in:(pl.out!=null&&pl.in!=null?pl.out+pl.in:null);
+  const miss=holeIdx(p).length-f.length;
+  p.scanNote=miss?`${miss} hole${miss===1?'':'s'} couldn't be read. Fill them in.`:exp!=null&&exp!==sum?`Holes add up to ${sum} but the card says ${exp}. Check the highlighted round.`:`Read from your photo${pl.name?' ('+pl.name+')':''}. Check each hole, then review.`;
+  if(!p.who&&pl.name)p.who='';S.scan=null;render()}
 function entryHTML(p){
+  if(p.method==='photo')return photoHTML(p);
   if(p.method==='total'){const mx=p.nine?100:200,mn=p.nine?9:18;return`<label for="pscore">Total score (${p.nine?'9':'18'} holes)</label><input id="pscore" type="number" inputmode="numeric" min="${mn}" max="${mx}" placeholder="${p.nine?'39':'78'}" value="${esc(p.score||'')}">`}
-  const st=p.method==='stats';
-  return`<div style="overflow-x:auto"><table class="hbh"><thead><tr><th>Hole</th><th>Score</th>${st?'<th>Putts</th><th>Fairway</th><th>Green</th>':''}</tr></thead><tbody>${holeIdx(p).map(k=>`<tr><td>${k+1}</td><td><input id="h${k}" class="hole" data-h="${k}" type="number" inputmode="numeric" min="1" max="15" aria-label="Hole ${k+1} score" value="${esc(p.holes?.[k]??'')}"></td>${st?`<td><input id="pt${k}" class="putt" data-h="${k}" type="number" inputmode="numeric" min="0" max="9" aria-label="Hole ${k+1} putts" value="${esc(p.putts?.[k]??'')}"></td><td><button type="button" class="tg" data-fir="${k}" aria-pressed="${!!p.fir?.[k]}">${p.fir?.[k]?'Hit':'Miss'}</button></td><td><button type="button" class="tg" data-gir="${k}" aria-pressed="${!!p.gir?.[k]}">${p.gir?.[k]?'Hit':'Miss'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>
+  const st=p.method==='stats',pt=p.method==='putts';
+  return`${p.scanNote?`<div class="${/add up|couldn/.test(p.scanNote)?'warn':'math'}" style="margin:0 0 8px">${esc(p.scanNote)}</div>`:''}<div style="overflow-x:auto"><table class="hbh"><thead><tr><th>Hole</th><th>Score</th>${st||pt?'<th>Putts</th>':''}${st?'<th>Fairway</th><th>Green</th>':''}</tr></thead><tbody>${holeIdx(p).map(k=>`<tr><td>${k+1}</td><td><input id="h${k}" class="hole" data-h="${k}" type="number" inputmode="numeric" min="1" max="15" aria-label="Hole ${k+1} score" value="${esc(p.holes?.[k]??'')}"></td>${st||pt?`<td><input id="pt${k}" class="putt" data-h="${k}" type="number" inputmode="numeric" min="0" max="9" aria-label="Hole ${k+1} putts" value="${esc(p.putts?.[k]??'')}"></td>`:''}${st?`<td><button type="button" class="tg" data-fir="${k}" aria-pressed="${!!p.fir?.[k]}">${p.fir?.[k]?'Hit':'Miss'}</button></td><td><button type="button" class="tg" data-gir="${k}" aria-pressed="${!!p.gir?.[k]}">${p.gir?.[k]?'Hit':'Miss'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>
   <div class="kv"><span>Total</span><b id="htot">${esc(totText(p))}</b></div>`}
 const totText=p=>{const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);return f.length?(f.length===holeIdx(p).length?String(sum):`${sum} thru ${f.length}`):'–'};
 V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<span class="${i<=p.step?'on':''}"></span>`).join('')}</div>`;
@@ -342,14 +358,14 @@ V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<
     <div class="kv"><span>Your course handicap</span><b>${st.idx==null?'–':esc(chp(st.idx,c,p.nine))}</b></div>
     <label>Score type</label>${seg('type',p.type||'H',Object.entries(TYPES))}
     <label for="pdate">Date played</label><input id="pdate" type="date" max="${today()}" value="${esc(p.date)}">
-    <label>How do you want to enter it?</label>${seg('method',p.method||'total',[['total','Total'],['hbh','Hole by hole'],['stats','With stats']])}
+    <label>How do you want to enter it?</label>${seg('method',p.method||'total',[['total','Total'],['hbh','By hole'],['stats','With stats'],['photo','From photo']])}
     <div class="btns"><button data-act="back">Back</button><button class="go" data-act="toEntry" ${p.date?'':'disabled'}>Next</button></div></div>`;
   if(p.step===3){const sc=+p.score||0,lim=p.nine?[9,100]:[18,200];
     return`<div class="card">${steps}<h2>${p.edit?'Edit score':'Enter score'}</h2><div class="m" style="margin-bottom:8px">${esc(c.name)} · ${esc(holesLabel(p)==='18'?'18 holes':holesLabel(p))} · ${esc(TYPES[p.type||'H'])} · ${esc(fd(p.date))}</div>
     ${entryHTML(p)}
     <label for="pnote">Note (optional)</label><input id="pnote" maxlength="60" placeholder="Character, wind, clubs" value="${esc(p.who||'')}">
-    <div id="pv" class="math">${pvText()}</div>
-    <div class="btns"><button data-act="toSetup">Back</button><button class="go" data-act="review" ${sc>=lim[0]&&sc<=lim[1]?'':'disabled'}>Review</button></div></div>`}
+    ${p.method==='photo'?'':`<div id="pv" class="math">${pvText()}</div>`}
+    <div class="btns"><button data-act="toSetup">Back</button>${p.method==='photo'?'':`<button class="go" data-act="review" ${sc>=lim[0]&&sc<=lim[1]?'':'disabled'}>Review</button>`}</div></div>`}
   if(p.step===4){const sc=+p.score,t=rate(c,p.nine),miss=p.method!=='total'?holeIdx(p).length-filled(p).length:0;
     return`<div class="card">${steps}<h2>Review &amp; post</h2>
     <div class="kv"><span>Course</span><b>${esc(c.name)}</b></div><div class="kv"><span>Holes</span><b>${esc(holesLabel(p)==='18'?'18':holesLabel(p))}</b></div>
@@ -488,9 +504,10 @@ document.addEventListener('click',async e=>{
       await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});$('#aerr').textContent='If that email has an account, a reset link is on its way.'}
     return}
   if(d.seg){const v=d.v;
-    if(d.seg==='nine'){S.post.nine=v||null}else if(d.seg==='type')S.post.type=v;else if(d.seg==='method'){S.post.method=v;if(v!=='total'){S.post.holes??=blankArr();S.post.putts??=blankArr();S.post.fir??=Array(18).fill(false);S.post.gir??=Array(18).fill(false)}}
+    if(d.seg==='nine'){S.post.nine=v||null}else if(d.seg==='type')S.post.type=v;else if(d.seg==='method'){S.post.method=v;S.scan=null;S.post.scanNote='';if(v!=='total'){S.post.holes??=blankArr();S.post.putts??=blankArr();S.post.fir??=Array(18).fill(false);S.post.gir??=Array(18).fill(false)}}
     else if(d.seg==='sort')S.sort=v;else if(d.seg==='lnine')S.lnine=v||null;else if(d.seg==='lstats')S.lstats=!!v;else if(d.seg==='cnine')S.calc.nine=v||null;
     render();return}
+  if(d.scanpick!==undefined){applyScan(+d.scanpick);return}
   if(d.stab){S.stab=d.stab;render();return}
   if(d.tab){S.tab=d.tab;S.view=null;S.armed=null;if(d.tab==='post'&&S.post.step===5)S.post={step:1};scrollTo(0,0);render();return}
   if(d.round){openRound(d.round);return}
@@ -516,14 +533,14 @@ document.addEventListener('click',async e=>{
     case'review':S.post.step=4;render();scrollTo(0,0);break;
     case'save':{const p=S.post;b.disabled=true;b.textContent='Posting…';const prev=S.st.idx;
       const it={id:p.edit,course:p.course,score:Math.round(+p.score),date:p.date,who:(p.who||'').trim(),nine:p.nine||null,type:p.type||'H'};
-      if(p.method!=='total'){it.holes=p.holes.map(v=>+v>0?+v:0);if(p.method==='stats')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:p.fir,gir:p.gir}}
+      if(p.method!=='total'){it.holes=p.holes.map(v=>+v>0?+v:0);if(p.method==='stats')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:p.fir,gir:p.gir};if(p.method==='putts')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:null,gir:null}}
       if(!await saveRound(it,!!p.edit)){b.disabled=false;b.textContent='Try again';break}
       if(p.fromLive){S.live=null;saveLive()}
       const nx=compute(rounds()).idx,left=3-S.rounds.length;
       S.post={step:5,msg:prev==null?(nx==null?`${left} more score${left===1?'':'s'} until you have an index.`:'You have your first Handicap Index!'):nx===prev?'Your index is unchanged.':`Your index went ${nx<prev?'down':'up'} from ${hx(prev)}.`};S.first=false;render();break}
     case'again':S.post={step:1};render();break;
     case'close':$('#sheet').innerHTML='';break;
-    case'editR':{const r=S.rounds.find(x=>x.id===d.id);$('#sheet').innerHTML='';const m=r.stats?'stats':r.holes?'hbh':'total';
+    case'editR':{const r=S.rounds.find(x=>x.id===d.id);$('#sheet').innerHTML='';const m=r.stats?(r.stats.fir?'stats':'putts'):r.holes?'hbh':'total';
       S.post={step:3,edit:r.id,course:r.course,score:String(r.score),date:r.date,who:r.who,nine:r.nine,type:r.type||'H',method:m,holes:r.holes?r.holes.map(v=>v?String(v):''):blankArr(),putts:r.stats?.putts?r.stats.putts.map(v=>v==null?'':String(v)):blankArr(),fir:r.stats?.fir||Array(18).fill(false),gir:r.stats?.gir||Array(18).fill(false)};S.tab='post';render();scrollTo(0,0);break}
     case'delR':if(S.armed===d.id){S.armed=null;$('#sheet').innerHTML='';await delRound(d.id)}else{S.armed=d.id;b.textContent='Tap again to delete'}break;
     case'lprev':S.live.i--;saveLive();render();break;
@@ -548,14 +565,23 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.classList.contains('putt')){S.post.putts[+t.dataset.h]=t.value;if(t.value!==''){const nx=holeIdx(S.post)[holeIdx(S.post).indexOf(+t.dataset.h)+1];if(nx!=null)$('#h'+nx)?.focus()}}
   if(t.id==='cidx'){S.calc.idx=t.value;const st=S.st;const c=S.calc.course?cById(S.calc.course):null;const idx=t.value!==''?+t.value:st.idx;$('#cout').textContent=c&&idx!=null&&!isNaN(idx)?chp(idx,c,S.calc.nine):'–'}
 });
+async function toJpegB64(file){const bmp=await createImageBitmap(file);const k=Math.min(1,1800/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));const u=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+async function readScan(file){S.scan={busy:true};render();
+  try{const image=await toJpegB64(file);const{data,error}=await sb.functions.invoke('read-scorecard',{body:{image,mediaType:'image/jpeg'}});
+    if(error){let msg=error.message;try{msg=(await error.context?.json())?.error||msg}catch(e){}throw new Error(msg)}
+    if(data?.error)throw new Error(data.error);const pls=(data?.players||[]).filter(p=>Array.isArray(p.strokes));if(!pls.length)throw new Error('No player rows found. Try a sharper, straighter photo.');
+    S.scan={players:pls,par:data.par,hc:data.hc};const me=ls.get('hsh-player');const hit=pls.findIndex(p=>me&&p.name===me);
+    if(pls.length===1)applyScan(0);else if(hit>=0)applyScan(hit);else render()}
+  catch(err){S.scan={err:'Couldn’t read that photo: '+(err.message||err)};render()}}
 document.addEventListener('change',e=>{const t=e.target;
+  if(t.id==='photo'&&t.files?.[0]){readScan(t.files[0]);return}
   if(t.id==='hcourse'){S.hcourse=t.value;render()}
   if(t.id==='ccourse'){S.calc.course=t.value;render()}
 });
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261217072718';
+const BUILD='20261217074244';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;const busy=S.tab==='post'&&S.post.step>1&&S.post.step<5;if(busy){$('#status').textContent='Update ready — it will load after you post.';reloading=false;return}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}
