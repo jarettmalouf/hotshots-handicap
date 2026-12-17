@@ -132,6 +132,9 @@ button:disabled{opacity:.45;cursor:default}
 .hl div{background:var(--bg);border-radius:10px;padding:10px}
 .hl b{display:block;font:800 26px/1 "Barlow Condensed",sans-serif}
 .hl span{font-size:12px;color:var(--mute)}
+.row3{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
+.row3 label{margin-top:8px}
+.row3 select{padding:11px 6px}
 .scanbtn{display:flex;gap:10px;align-items:center;justify-content:center;min-height:56px;border-radius:12px;background:var(--green);color:#fff;font-weight:600;cursor:pointer;margin:0}
 .calc .big{color:var(--acc);text-align:center;font-size:96px;margin-top:10px}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
@@ -179,6 +182,12 @@ const hx=x=>x==null?'NH':(x<0?'+'+Math.abs(x).toFixed(1):Number(x).toFixed(1));
 const sg=x=>(x>0?'+':'')+x.toFixed(1);
 const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
 const TYPES={H:'Home',A:'Away',C:'Competition'};
+const CHARS=['Sam','Mel','Cedric','Dottie','Freddie','Jesse','Spike','Chip','Rocco','Mason','Layla','Cougar','Vader','Sweet Tooth','Gex','Sir Dan'];
+const CLUBS=['Standard','Big Air','Turbo Spin','Pinhole','Beginners'];
+const BALLS=['Standard','Straight','Comical','Big Air','Turbo Spin','Beginners'];
+const charFromCard=n=>{if(!n)return null;const t=n.toLowerCase().replace(/[^a-z]/g,'');return CHARS.find(c=>{const k=c.toLowerCase().replace(/[^a-z]/g,'');return k===t||(t.length>=3&&(k.startsWith(t)||k.endsWith(t.replace(/^s/,'')))) })||null};
+const lastLoad=()=>{try{return JSON.parse(ls.get('hsh-load')||'{}')}catch(e){return{}}};
+const loadLabel=r=>[r.character,r.club&&r.club!=='Standard'?r.club+' club':'',r.ball&&r.ball!=='Standard'?r.ball+' ball':''].filter(Boolean).join(' · ');
 
 /* Provisional ratings from player guides; see the spec. Ids kept from the first version so old rounds still match. */
 const DEFAULTS=[
@@ -266,7 +275,7 @@ function showOb(step){S.ob=step;S.err='';$('#ob').hidden=false;$('#appView').hid
 function showApp(){$('#ob').hidden=true;$('#appView').hidden=false;document.body.classList.add('app-on');render()}
 
 /* ---------- data ---------- */
-const toRound=x=>({id:x.id,course:x.course_id,score:x.score,date:x.played_on,who:x.note||'',holes:x.holes,nine:x.nine||null,type:x.score_type||'H',stats:x.stats||null,at:x.created_at});
+const toRound=x=>({id:x.id,course:x.course_id,score:x.score,date:x.played_on,who:x.note||'',holes:x.holes,nine:x.nine||null,type:x.score_type||'H',stats:x.stats||null,character:x.character||null,club:x.club||null,ball:x.ball||null,at:x.created_at});
 async function loadAll(){
   const uid=S.user.id;$('#status').textContent='Loading…';
   const [p,r,c,g]=await Promise.all([
@@ -287,7 +296,7 @@ async function syncProfile(){const st=compute(rounds());
   await sb.from('profiles').update(doc).eq('id',S.user.id);const me=S.golfers.find(x=>x.id===S.user.id);if(me)Object.assign(me,doc,{name:S.profile.name});else S.golfers.push({id:S.user.id,name:S.profile.name,...doc})}
 const fail=m=>{$('#status').textContent=m||'That didn’t save. Check your connection and try again.'};
 async function saveRound(it,isEdit){
-  const row={course_id:it.course,score:it.score,played_on:it.date,note:it.who||null,holes:it.holes||null,nine:it.nine||null,score_type:it.type||'H',stats:it.stats||null};
+  const row={course_id:it.course,score:it.score,played_on:it.date,note:it.who||null,holes:it.holes||null,nine:it.nine||null,score_type:it.type||'H',stats:it.stats||null,character:it.character||null,club:it.club||null,ball:it.ball||null};
   const q=isEdit?sb.from('rounds').update(row).eq('id',it.id).select().single():sb.from('rounds').insert(row).select().single();
   const{data,error}=await q;if(error){fail();return false}
   const r=toRound(data);S.rounds=S.rounds.filter(x=>x.id!==it.id&&x.id!==r.id).concat(r);syncProfile();return true}
@@ -298,7 +307,7 @@ async function setFollow(id,on){const f=new Set(S.profile.following||[]);on?f.ad
 /* ---------- shared view pieces ---------- */
 const chev='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>';
 const seg=(key,val,opts)=>`<div class="seg" role="group">${opts.map(([v,l])=>`<button type="button" data-seg="${key}" data-v="${esc(v)}" aria-pressed="${String(val)===String(v)}">${esc(l)}</button>`).join('')}</div>`;
-function roundRow(r,used){const c=cById(r.course);return`<div class="r ${used?'used':''}" data-round="${esc(r.id)}"><div class="sc">${esc(r.score)}${r.nine?'<small>9 holes</small>':''}</div><div><div class="n">${used?'<span class="dot"></span>':''}${esc(c.name)}</div><div class="m">${esc(fd(r.date))} · ${esc(r.type||'H')}${r.esr?' · ES':''}${r.who?' · '+esc(r.who):''}</div></div><div class="d">${esc(r.d.toFixed(1))}<small>diff</small></div></div>`}
+function roundRow(r,used){const c=cById(r.course);return`<div class="r ${used?'used':''}" data-round="${esc(r.id)}"><div class="sc">${esc(r.score)}${r.nine?'<small>9 holes</small>':''}</div><div><div class="n">${used?'<span class="dot"></span>':''}${esc(c.name)}</div><div class="m">${esc(fd(r.date))}${loadLabel(r)?' · '+esc(loadLabel(r)):''}${r.esr?' · ES':''}${r.who?' · '+esc(r.who):''}</div></div><div class="d">${esc(r.d.toFixed(1))}<small>diff</small></div></div>`}
 function header(st){
   $('#tName').textContent=S.profile?.name||'Golfer';$('#tId').textContent=S.user?'Hot Shots Golf 2 · ID '+gid(S.user.id):'';
   $('#tIdx').textContent=hx(st.idx);$('#tLow').textContent=hx(st.low);
@@ -333,7 +342,7 @@ function photoHTML(p){const sc=S.scan;
   ${sc?.err?`<div class="warn">${esc(sc.err)}</div>`:''}
   ${sc?.players?.length>1?`<h3>Which row is you?</h3>${sc.players.map((pl,i)=>`<button class="pick" data-scanpick="${i}"><span><span class="n">${esc(pl.name||'Player '+(i+1))}</span><br><span class="m">${esc(sumOf(pl.strokes)||'?')} strokes</span></span>${chev}</button>`).join('')}`:''}</div>`}
 const sumOf=a=>(a||[]).reduce((s,x)=>s+(+x||0),0);
-function applyScan(i){const pl=S.scan.players[i],p=S.post;ls.set('hsh-player',pl.name||'');
+function applyScan(i){const pl=S.scan.players[i],p=S.post;ls.set('hsh-player',pl.name||'');const cc=charFromCard(pl.name);if(cc)p.character=cc;
   p.holes=Array.from({length:18},(_,k)=>pl.strokes?.[k]!=null?String(pl.strokes[k]):'');p.putts=Array.from({length:18},(_,k)=>pl.putts?.[k]!=null?String(pl.putts[k]):'');
   p.fir=Array(18).fill(false);p.gir=Array(18).fill(false);p.method='putts';
   const f=filled(p),sum=f.reduce((s,k)=>s+ +p.holes[k],0);p.score=f.length?String(sum):'';
@@ -358,6 +367,10 @@ V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<
     <div class="kv"><span>Your course handicap</span><b>${st.idx==null?'–':esc(chp(st.idx,c,p.nine))}</b></div>
     <label>Score type</label>${seg('type',p.type||'H',Object.entries(TYPES))}
     <label for="pdate">Date played</label><input id="pdate" type="date" max="${today()}" value="${esc(p.date)}">
+    <h3 style="margin-top:18px">Loadout</h3>
+    <div class="row3"><div><label for="pchar">Character</label><select id="pchar"><option value="">—</option>${CHARS.map(c=>`<option ${p.character===c?'selected':''}>${esc(c)}</option>`).join('')}${p.character&&!CHARS.includes(p.character)?`<option selected>${esc(p.character)}</option>`:''}</select></div>
+    <div><label for="pclub">Club</label><select id="pclub">${CLUBS.map(c=>`<option ${(p.club||'Standard')===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+    <div><label for="pball">Ball</label><select id="pball">${BALLS.map(c=>`<option ${(p.ball||'Standard')===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div></div>
     <label>How do you want to enter it?</label>${seg('method',p.method||'total',[['total','Total'],['hbh','By hole'],['stats','With stats'],['photo','From photo']])}
     <div class="btns"><button data-act="back">Back</button><button class="go" data-act="toEntry" ${p.date?'':'disabled'}>Next</button></div></div>`;
   if(p.step===3){const sc=+p.score||0,lim=p.nine?[9,100]:[18,200];
@@ -369,7 +382,7 @@ V.post=st=>{const p=S.post;const steps=`<div class="steps">${[1,2,3,4].map(i=>`<
   if(p.step===4){const sc=+p.score,t=rate(c,p.nine),miss=p.method!=='total'?holeIdx(p).length-filled(p).length:0;
     return`<div class="card">${steps}<h2>Review &amp; post</h2>
     <div class="kv"><span>Course</span><b>${esc(c.name)}</b></div><div class="kv"><span>Holes</span><b>${esc(holesLabel(p)==='18'?'18':holesLabel(p))}</b></div>
-    <div class="kv"><span>Score type</span><b>${esc(TYPES[p.type||'H'])}</b></div><div class="kv"><span>Date</span><b>${esc(fd(p.date))}</b></div>
+    <div class="kv"><span>Score type</span><b>${esc(TYPES[p.type||'H'])}</b></div>${p.character||(p.club&&p.club!=='Standard')||(p.ball&&p.ball!=='Standard')?`<div class="kv"><span>Loadout</span><b>${esc(loadLabel(p))}</b></div>`:''}<div class="kv"><span>Date</span><b>${esc(fd(p.date))}</b></div>
     <div class="kv"><span>Score</span><b>${esc(sc)}</b></div><div class="kv"><span>Score differential${p.nine?' (9 holes)':''}</span><b>${esc(((113/t.slope)*(sc-t.cr)).toFixed(1))}</b></div>
     <div class="kv"><span>Handicap Index after posting</span><b>${esc(hx(projIdx(sc)))}</b></div>
     ${miss?`<div class="warn">${miss} hole${miss===1?' is':'s are'} blank. Post anyway?</div>`:''}
@@ -397,7 +410,7 @@ const avg=a=>a.length?a.reduce((s,x)=>s+x,0)/a.length:null;
 function courseDelta(st){const out={};const all=avg(st.rs.map(r=>r.d));st.rs.forEach(r=>{(out[r.course]??=[]).push(r.d)});
   return Object.fromEntries(Object.entries(out).map(([id,a])=>[id,{n:a.length,delta:a.length>=5&&st.rs.length>=a.length+3?avg(a)-avg(st.rs.filter(r=>r.course!==id).map(r=>r.d)):null}]))}
 V.stats=st=>{const rs=st.rs;
-  const tabs=`<div class="tabs">${[['overview','Overview'],['scores','Scores'],['index','Handicap Index'],['holes','Hole by hole'],['adv','Advanced'],['courses','Courses']].map(([k,l])=>`<button data-stab="${k}" aria-pressed="${S.stab===k}">${l}</button>`).join('')}</div>`;
+  const tabs=`<div class="tabs">${[['overview','Overview'],['scores','Scores'],['index','Handicap Index'],['holes','Hole by hole'],['adv','Advanced'],['load','Loadouts'],['courses','Courses']].map(([k,l])=>`<button data-stab="${k}" aria-pressed="${S.stab===k}">${l}</button>`).join('')}</div>`;
   if(!rs.length)return tabs+`<div class="card"><div class="empty">Post scores to see your stats.</div></div>`;
   const f18=rs.filter(r=>!r.nine);let body='';
   if(S.stab==='overview'){const d30=new Date();d30.setDate(d30.getDate()-30);const m30=rs.filter(r=>pd(r.date)>=d30).length;
@@ -422,6 +435,9 @@ V.stats=st=>{const rs=st.rs;
       const per18=holes?18/holes:0;
       body=`<div class="tiles"><div class="tile"><b>${esc((pu.reduce((s,x)=>s+x,0)*per18/sr.length*(sr.length)/(sr.length)).toFixed(1))}</b><span>Putts per 18</span></div><div class="tile"><b>${fn?Math.round(fi/fn*100)+'%':'–'}</b><span>Fairways hit</span></div><div class="tile"><b>${gn?Math.round(gi/gn*100)+'%':'–'}</b><span>Greens in regulation</span></div></div>
       <div class="tiles"><div class="tile"><b>${esc((three*per18).toFixed(1))}</b><span>3-putts per 18</span></div><div class="tile"><b>${pu.length?esc(avg(pu).toFixed(2)):'–'}</b><span>Putts per hole</span></div><div class="tile"><b>${sr.length}</b><span>Rounds with stats</span></div></div>`}}
+  if(S.stab==='load'){const grp=(key,list)=>{const by={};rs.filter(r=>r[key]).forEach(r=>{(by[r[key]]??=[]).push(r)});return Object.entries(by).map(([k,a])=>({k,n:a.length,ad:avg(a.map(x=>x.d)),best:Math.min(...a.map(x=>x.d))})).sort((a,b)=>a.ad-b.ad)};
+    const tbl=(title,key)=>{const g=grp(key);return`<div class="card"><h2>${title}</h2>${g.length?g.map((x,i)=>`<div class="kv"><span><span class="n">${i===0&&g.length>1?'<span class="dot"></span>':''}${esc(x.k)}</span><br><span class="m">${x.n} round${x.n===1?'':'s'} · best diff ${esc(x.best.toFixed(1))}</span></span><b>${esc(x.ad.toFixed(1))}</b></div>`).join(''):'<div class="empty">Pick a loadout when you post to see this.</div>'}</div>`};
+    body=`<p class="note" style="margin:0 0 10px">Average score differential with each pick. Lower is better.</p>${tbl('By character','character')}${tbl('By club','club')}${tbl('By ball','ball')}`}
   if(S.stab==='courses'){const by={};rs.forEach(r=>{(by[r.course]??=[]).push(r)});const dl=courseDelta(st);
     const rows=Object.entries(by).map(([id,a])=>({id,c:cById(id),n:a.length,avg:avg(a.filter(x=>!x.nine).map(x=>x.score)),best:a.some(x=>!x.nine)?Math.min(...a.filter(x=>!x.nine).map(x=>x.score)):null,ad:avg(a.map(x=>x.d))})).sort((a,b)=>a.id.localeCompare(b.id,undefined,{numeric:true}));
     const mx=Math.max(...rows.map(r=>r.n));
@@ -473,7 +489,7 @@ function render(){const st=compute(rounds());S.st=st;header(st);$('#main').inner
   drawCharts(st)}
 function openRound(id){const r=S.st.rs.find(x=>x.id===id);if(!r)return;S.armed=null;const c=cById(r.course);
   const hs=r.holes?holeIdx({nine:r.nine}).map(k=>r.holes[k]):null;
-  $('#sheet').innerHTML=`<div class="sheet"><div class="card" data-stop><h2>${esc(c.name)}</h2><div class="kv"><span>Date</span><b>${esc(fd(r.date))}</b></div><div class="kv"><span>Holes · type</span><b>${esc(holesLabel(r))} · ${esc(TYPES[r.type||'H'])}</b></div><div class="kv"><span>Score</span><b>${esc(r.score)}</b></div>${hs?`<div class="kv"><span>By hole</span><b style="font-size:13px;text-align:right">${esc(hs.join(' '))}</b></div>`:''}${r.stats?.putts?`<div class="kv"><span>Putts</span><b>${esc(r.stats.putts.filter(x=>x!==''&&x!=null).reduce((s,x)=>s+ +x,0))}</b></div>`:''}<div class="kv"><span>Differential</span><b>${esc(r.d.toFixed(1))}${r.esr?' (exceptional score)':''}</b></div>${r.approx?'<p class="note">9-hole score posted before you had an index, so its differential is doubled as an estimate.</p>':''}<div class="btns"><button class="del" data-act="delR" data-id="${esc(id)}">Delete</button><button class="go" data-act="editR" data-id="${esc(id)}">Edit</button></div><div class="btns"><button data-act="close">Close</button></div></div></div>`}
+  $('#sheet').innerHTML=`<div class="sheet"><div class="card" data-stop><h2>${esc(c.name)}</h2><div class="kv"><span>Date</span><b>${esc(fd(r.date))}</b></div><div class="kv"><span>Holes · type</span><b>${esc(holesLabel(r))} · ${esc(TYPES[r.type||'H'])}</b></div>${loadLabel(r)?`<div class="kv"><span>Loadout</span><b>${esc(loadLabel(r))}</b></div>`:''}<div class="kv"><span>Score</span><b>${esc(r.score)}</b></div>${hs?`<div class="kv"><span>By hole</span><b style="font-size:13px;text-align:right">${esc(hs.join(' '))}</b></div>`:''}${r.stats?.putts?`<div class="kv"><span>Putts</span><b>${esc(r.stats.putts.filter(x=>x!==''&&x!=null).reduce((s,x)=>s+ +x,0))}</b></div>`:''}<div class="kv"><span>Differential</span><b>${esc(r.d.toFixed(1))}${r.esr?' (exceptional score)':''}</b></div>${r.approx?'<p class="note">9-hole score posted before you had an index, so its differential is doubled as an estimate.</p>':''}<div class="btns"><button class="del" data-act="delR" data-id="${esc(id)}">Delete</button><button class="go" data-act="editR" data-id="${esc(id)}">Edit</button></div><div class="btns"><button data-act="close">Close</button></div></div></div>`}
 function syncScore(){const p=S.post;if(p.method==='total')return;const f=filled(p);p.score=f.length?String(f.reduce((s,k)=>s+ +p.holes[k],0)):'';const t=$('#htot');if(t)t.textContent=totText(p)}
 function updatePv(){const p=S.post,sc=+p.score,lim=p.nine?[9,100]:[18,200];const b=$('[data-act=review]');if(b)b.disabled=!(sc>=lim[0]&&sc<=lim[1]);const v=$('#pv');if(v)v.innerHTML=pvText()}
 const blankArr=()=>Array(18).fill('');
@@ -513,7 +529,7 @@ document.addEventListener('click',async e=>{
   if(d.round){openRound(d.round);return}
   if(d.golfer){S.view=d.golfer;render();scrollTo(0,0);return}
   if(d.follow){await setFollow(d.follow,!(S.profile.following||[]).includes(d.follow));return}
-  if(d.pick){S.post={...S.post,course:d.pick,step:2,date:S.post.date||today(),type:S.post.type||'H',method:S.post.method||'total'};render();return}
+  if(d.pick){const L=lastLoad();S.post={character:L.character||'',club:L.club||'Standard',ball:L.ball||'Standard',...S.post,course:d.pick,step:2,date:S.post.date||today(),type:S.post.type||'H',method:S.post.method||'total'};render();return}
   if(d.lpick){S.live={course:d.lpick,nine:S.lnine||null,stats:!!S.lstats,i:0,holes:blankArr(),putts:blankArr(),fir:Array(18).fill(false),gir:Array(18).fill(false),date:today()};saveLive();render();return}
   if(d.ls){const L=S.live,k=holeIdx(L)[L.i];L.holes[k]=d.ls;saveLive();if(!L.stats&&L.i<holeIdx(L).length-1)L.i++;render();return}
   if(d.lp!==undefined&&S.live){const L=S.live,k=holeIdx(L)[L.i];L.putts[k]=d.lp;saveLive();render();return}
@@ -532,7 +548,7 @@ document.addEventListener('click',async e=>{
     case'toEntry':S.post.date=$('#pdate')?.value||S.post.date;S.post.step=3;render();scrollTo(0,0);break;
     case'review':S.post.step=4;render();scrollTo(0,0);break;
     case'save':{const p=S.post;b.disabled=true;b.textContent='Posting…';const prev=S.st.idx;
-      const it={id:p.edit,course:p.course,score:Math.round(+p.score),date:p.date,who:(p.who||'').trim(),nine:p.nine||null,type:p.type||'H'};
+      const it={id:p.edit,course:p.course,score:Math.round(+p.score),date:p.date,who:(p.who||'').trim(),nine:p.nine||null,type:p.type||'H',character:p.character||null,club:p.club||'Standard',ball:p.ball||'Standard'};ls.set('hsh-load',JSON.stringify({character:it.character,club:it.club,ball:it.ball}));
       if(p.method!=='total'){it.holes=p.holes.map(v=>+v>0?+v:0);if(p.method==='stats')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:p.fir,gir:p.gir};if(p.method==='putts')it.stats={putts:p.putts.map(v=>v===''?null:+v),fir:null,gir:null}}
       if(!await saveRound(it,!!p.edit)){b.disabled=false;b.textContent='Try again';break}
       if(p.fromLive){S.live=null;saveLive()}
@@ -541,11 +557,11 @@ document.addEventListener('click',async e=>{
     case'again':S.post={step:1};render();break;
     case'close':$('#sheet').innerHTML='';break;
     case'editR':{const r=S.rounds.find(x=>x.id===d.id);$('#sheet').innerHTML='';const m=r.stats?(r.stats.fir?'stats':'putts'):r.holes?'hbh':'total';
-      S.post={step:3,edit:r.id,course:r.course,score:String(r.score),date:r.date,who:r.who,nine:r.nine,type:r.type||'H',method:m,holes:r.holes?r.holes.map(v=>v?String(v):''):blankArr(),putts:r.stats?.putts?r.stats.putts.map(v=>v==null?'':String(v)):blankArr(),fir:r.stats?.fir||Array(18).fill(false),gir:r.stats?.gir||Array(18).fill(false)};S.tab='post';render();scrollTo(0,0);break}
+      S.post={step:3,edit:r.id,character:r.character||'',club:r.club||'Standard',ball:r.ball||'Standard',course:r.course,score:String(r.score),date:r.date,who:r.who,nine:r.nine,type:r.type||'H',method:m,holes:r.holes?r.holes.map(v=>v?String(v):''):blankArr(),putts:r.stats?.putts?r.stats.putts.map(v=>v==null?'':String(v)):blankArr(),fir:r.stats?.fir||Array(18).fill(false),gir:r.stats?.gir||Array(18).fill(false)};S.tab='post';render();scrollTo(0,0);break}
     case'delR':if(S.armed===d.id){S.armed=null;$('#sheet').innerHTML='';await delRound(d.id)}else{S.armed=d.id;b.textContent='Tap again to delete'}break;
     case'lprev':S.live.i--;saveLive();render();break;
     case'lnext':{const L=S.live;if(L.i<holeIdx(L).length-1){L.i++;saveLive();render();break}
-      S.post={step:4,fromLive:true,course:L.course,nine:L.nine,type:'H',date:L.date,method:L.stats?'stats':'hbh',holes:[...L.holes],putts:[...L.putts],fir:[...L.fir],gir:[...L.gir]};syncScore();S.tab='post';render();scrollTo(0,0);break}
+      S.post={...lastLoad(),step:4,fromLive:true,course:L.course,nine:L.nine,type:'H',date:L.date,method:L.stats?'stats':'hbh',holes:[...L.holes],putts:[...L.putts],fir:[...L.fir],gir:[...L.gir]};syncScore();S.tab='post';render();scrollTo(0,0);break}
     case'ldiscard':if(S.armed==='live'){S.armed=null;S.live=null;saveLive();render()}else{S.armed='live';render()}break;
     case'lback':S.view=null;render();break;
     case'cx':S.editC=null;render();break;
@@ -575,13 +591,16 @@ async function readScan(file){S.scan={busy:true};render();
   catch(err){S.scan={err:'Couldn’t read that photo: '+(err.message||err)};render()}}
 document.addEventListener('change',e=>{const t=e.target;
   if(t.id==='photo'&&t.files?.[0]){readScan(t.files[0]);return}
+  if(t.id==='pchar'){S.post.character=t.value;return}
+  if(t.id==='pclub'){S.post.club=t.value;return}
+  if(t.id==='pball'){S.post.ball=t.value;return}
   if(t.id==='hcourse'){S.hcourse=t.value;render()}
   if(t.id==='ccourse'){S.calc.course=t.value;render()}
 });
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261217074244';
+const BUILD='20261217075032';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;const busy=S.tab==='post'&&S.post.step>1&&S.post.step<5;if(busy){$('#status').textContent='Update ready — it will load after you post.';reloading=false;return}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}

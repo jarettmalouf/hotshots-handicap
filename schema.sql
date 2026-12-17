@@ -46,3 +46,8 @@ create table if not exists user_courses (
 alter table user_courses enable row level security;
 create policy "Golfers manage their own courses" on user_courses for all to authenticated
   using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+-- Loadout (added Dec 2026)
+alter table rounds add column if not exists character text;
+alter table rounds add column if not exists club text;
+alter table rounds add column if not exists ball text;
