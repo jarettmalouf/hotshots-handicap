@@ -1,0 +1,48 @@
+-- Hot Shots Handicap database. Paste all of this into Supabase > SQL Editor > New query, then Run.
+
+create table if not exists profiles (
+  id uuid primary key references auth.users on delete cascade,
+  name text not null,
+  idx numeric,
+  low numeric,
+  n int default 0,
+  recent jsonb default '[]'::jsonb,
+  following uuid[] default '{}',
+  updated_at timestamptz default now()
+);
+alter table profiles enable row level security;
+create policy "Golfers can see all profiles" on profiles for select to authenticated using (true);
+create policy "Golfers create their own profile" on profiles for insert to authenticated with check (auth.uid() = id);
+create policy "Golfers update their own profile" on profiles for update to authenticated using (auth.uid() = id);
+
+create table if not exists rounds (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  course_id text not null,
+  score int not null check (score between 18 and 200),
+  holes int[],
+  nine text check (nine in ('front','back')),
+  score_type text not null default 'H' check (score_type in ('H','A','C')),
+  stats jsonb,
+  played_on date not null,
+  note text,
+  created_at timestamptz default now()
+);
+alter table rounds enable row level security;
+create policy "Golfers manage their own rounds" on rounds for all to authenticated
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+create table if not exists user_courses (
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  cid text not null,
+  name text not null,
+  par int not null default 72,
+  rating numeric not null default 72,
+  slope int not null default 113 check (slope between 55 and 155),
+  gone boolean default false,
+  sort int,
+  primary key (user_id, cid)
+);
+alter table user_courses enable row level security;
+create policy "Golfers manage their own courses" on user_courses for all to authenticated
+  using (auth.uid() = user_id) with check (auth.uid() = user_id);
