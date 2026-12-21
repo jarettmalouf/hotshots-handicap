@@ -227,7 +227,8 @@ const sb=(CFG.SUPABASE_URL&&window.supabase)?window.supabase.createClient(CFG.SU
 
 let S={user:null,profile:null,rounds:[],cov:{},golfers:[],tab:'home',post:{step:1},view:null,editC:null,armed:null,ob:'welcome',authMode:'signup',err:'',first:false,stab:'overview',sort:'date',calc:{},live:null};
 
-const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isNative=()=>!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform())||/Quick18App/.test(navigator.userAgent);
+const standalone=()=>isNative()||matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 let deferred=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(S.ob==='install')renderOb()});
 if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}));
@@ -710,7 +711,7 @@ document.addEventListener('change',e=>{const t=e.target;
 const ro=new ResizeObserver(()=>{if(S.st)drawCharts(S.st)});ro.observe(document.body);
 
 /* ---------- live updates ---------- */
-const BUILD='20261221055321';
+const BUILD='20261221060327';
 let reloading=false;
 async function checkUpdate(){if(reloading||location.protocol!=='https:')return;try{const r=await fetch('version.json?t='+Date.now(),{cache:'no-store'});const j=await r.json();if(j.v&&j.v!==BUILD){reloading=true;try{sessionStorage.setItem('hsh-resume',JSON.stringify({tab:S.tab,post:S.post,stab:S.stab,y:scrollY}))}catch(e){}
   try{const reg=await navigator.serviceWorker?.getRegistration();await reg?.update()}catch(e){}location.reload()}}catch(e){}}
