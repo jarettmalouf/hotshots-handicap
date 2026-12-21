@@ -8,6 +8,7 @@
     "errorPath": "index.html"
   },
   "ios": {
-    "contentInset": "never"
+    "contentInset": "never",
+    "appendUserAgent": "Quick18App"
   }
 }
