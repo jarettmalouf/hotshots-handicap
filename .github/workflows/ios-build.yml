@@ -38,7 +38,8 @@ jobs:
             DEVELOPMENT_TEAM=KMUP6F6AL4 CODE_SIGN_STYLE=Automatic \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            archive | tail -n 60
+            archive > "$RUNNER_TEMP/archive.log" 2>&1 || { grep -E "error|warning: .*sign" "$RUNNER_TEMP/archive.log" | tail -n 30 | tee -a "$GITHUB_STEP_SUMMARY"; exit 1; }
+          echo "Archive OK" >> "$GITHUB_STEP_SUMMARY"
           test -d "$RUNNER_TEMP/App.xcarchive"
       - name: Upload to App Store Connect
         env:
@@ -48,4 +49,7 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
             -exportOptionsPlist ios-app/ExportOptions.plist -exportPath "$RUNNER_TEMP/out" \
             -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$RUNNER_TEMP/upload.log" 2>&1 || RC=$?
+          tail -n 40 "$RUNNER_TEMP/upload.log"
+          { echo '```'; grep -iE "error|fail|upload|success" "$RUNNER_TEMP/upload.log" | tail -n 25; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit ${RC:-0}
