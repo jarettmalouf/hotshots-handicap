@@ -1,0 +1,13 @@
+{
+  "appId": "com.jarettmalouf.quick18",
+  "appName": "Quick 18",
+  "webDir": "www",
+  "backgroundColor": "#0e5a35",
+  "server": {
+    "url": "https://jarettmalouf.github.io/hotshots-handicap/",
+    "errorPath": "index.html"
+  },
+  "ios": {
+    "contentInset": "never"
+  }
+}
